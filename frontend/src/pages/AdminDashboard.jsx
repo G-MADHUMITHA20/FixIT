@@ -36,7 +36,7 @@ const AdminDashboard = () => {
   const { portalConfig } = useContext(PortalContext);
   const [stats, setStats] = useState(null);
   const [workers, setWorkers] = useState([]);
-  const [openIssues, setOpenIssues] = useState([]);
+  const [allIssues, setAllIssues] = useState([]);
   const [loading, setLoading] = useState(true);
   const [selectedTechs, setSelectedTechs] = useState({});
   const [manualAssigning, setManualAssigning] = useState({});
@@ -50,10 +50,7 @@ const AdminDashboard = () => {
       ]);
       setStats(statsRes.data.data);
       setWorkers(workersRes.data.data || []);
-      const all = allIssuesRes.data.data || [];
-      setOpenIssues(
-        all.filter((i) => !['Work Done', 'Resolved', 'Closed'].includes(i.status))
-      );
+      setAllIssues(allIssuesRes.data.data || []);
     } catch (err) {
       console.error('Failed to load admin stats:', err);
     } finally {
@@ -69,9 +66,12 @@ const AdminDashboard = () => {
     const unsubAssigned = realtime.subscribe('issue_assigned', () => fetchDashboardData());
     const unsubStarted = realtime.subscribe('work_started', () => fetchDashboardData());
     const unsubCompleted = realtime.subscribe('work_completed', () => fetchDashboardData());
+    const unsubReopened = realtime.subscribe('issue_reopened', () => fetchDashboardData());
+    const unsubUpdated = realtime.subscribe('issue_updated', () => fetchDashboardData());
+    const unsubDeleted = realtime.subscribe('issue_deleted', () => fetchDashboardData());
     const unsubWorkerUpdated = realtime.subscribe('worker_updated', () => fetchDashboardData());
+    const unsubWorkerCreated = realtime.subscribe('worker_created', () => fetchDashboardData());
     const unsubSafety = realtime.subscribe('safety_alert', () => fetchDashboardData());
-    const unsubBatch = realtime.subscribe('batch_auto_assigned', () => fetchDashboardData());
 
     // Periodic poll every 15s as fallback
     const interval = setInterval(fetchDashboardData, 15000);
@@ -81,9 +81,12 @@ const AdminDashboard = () => {
       unsubAssigned();
       unsubStarted();
       unsubCompleted();
+      unsubReopened();
+      unsubUpdated();
+      unsubDeleted();
       unsubWorkerUpdated();
+      unsubWorkerCreated();
       unsubSafety();
-      unsubBatch();
       clearInterval(interval);
     };
   }, [fetchDashboardData]);
@@ -239,9 +242,18 @@ const AdminDashboard = () => {
 
         <div className="surface-card" style={{ borderTop: '4px solid var(--color-warning)' }}>
           <h3 style={{ margin: 0, fontSize: '0.85rem', color: 'var(--color-text-secondary)', textTransform: 'uppercase' }}>
-            Pending / Unassigned
+            Pending
           </h3>
           <p style={{ margin: '0.5rem 0 0 0', fontSize: '2rem', fontWeight: 700, color: 'var(--color-warning)' }}>
+            {stats.pending ?? 0}
+          </p>
+        </div>
+
+        <div className="surface-card" style={{ borderTop: '4px solid var(--color-danger)' }}>
+          <h3 style={{ margin: 0, fontSize: '0.85rem', color: 'var(--color-text-secondary)', textTransform: 'uppercase' }}>
+            Unassigned
+          </h3>
+          <p style={{ margin: '0.5rem 0 0 0', fontSize: '2rem', fontWeight: 700, color: 'var(--color-danger)' }}>
             {stats.unassignedCount ?? 0}
           </p>
         </div>
@@ -283,26 +295,27 @@ const AdminDashboard = () => {
         </div>
       </div>
 
-      {/* Unified Open Complaints & Technician Reassignment */}
+      {/* Unified All Complaints & Technician Reassignment */}
       <div className="mb-4">
         <div className="flex justify-between items-center mb-3" style={{ flexWrap: 'wrap', gap: '0.5rem' }}>
           <div className="flex items-center gap-2">
             <Wrench size={20} color="var(--color-primary)" />
             <h3 style={{ fontSize: '1.15rem', margin: 0, color: 'var(--color-text-primary)' }}>
-              Complaint Assignments &amp; Monitoring ({openIssues.length})
+              Complaint Assignments &amp; Monitoring ({allIssues.length})
             </h3>
           </div>
         </div>
 
-        {openIssues.length === 0 ? (
+        {allIssues.length === 0 ? (
           <div className="surface-card text-center" style={{ padding: '2rem', color: 'var(--color-text-muted)' }}>
-            All campus complaints have been completed.
+            No complaints have been submitted yet.
           </div>
         ) : (
           <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(340px, 1fr))', gap: '1rem' }}>
-            {openIssues.map((issue) => {
+            {allIssues.map((issue) => {
               const currentTechId = issue.assignedTechnician?._id;
               const isAssigned = Boolean(issue.assignedTechnician);
+              const isCompleted = ['Work Done', 'Resolved', 'Closed'].includes(issue.status);
               const eligibleReassign = workers.filter(
                 (w) =>
                   w.isActive &&
@@ -316,7 +329,7 @@ const AdminDashboard = () => {
                   key={issue._id}
                   className="surface-card"
                   style={{
-                    borderLeft: `4px solid ${isAssigned ? 'var(--color-primary)' : 'var(--color-warning)'}`,
+                    borderLeft: `4px solid ${isCompleted ? 'var(--color-success)' : isAssigned ? 'var(--color-primary)' : 'var(--color-warning)'}`,
                     padding: '1.25rem',
                     display: 'flex',
                     flexDirection: 'column',
@@ -347,7 +360,7 @@ const AdminDashboard = () => {
                       ) : (
                         <>
                           <strong>Assignment Status:</strong>{' '}
-                          <span style={{ color: 'var(--color-warning)', fontWeight: 600 }}>Pending Assignment</span>
+                          <span style={{ color: 'var(--color-warning)', fontWeight: 600 }}>Unassigned</span>
                         </>
                       )}
                     </div>
@@ -359,29 +372,31 @@ const AdminDashboard = () => {
                   </div>
 
                   <div style={{ paddingTop: '0.75rem', borderTop: '1px solid var(--color-border)', display: 'flex', flexDirection: 'column', gap: '0.5rem' }}>
-                    <div className="flex items-center gap-1">
-                      <select
-                        className="form-select"
-                        style={{ padding: '0.35rem 0.5rem', fontSize: '0.8rem', flex: 1 }}
-                        value={selectedTechs[issue._id] || ''}
-                        onChange={(e) => setSelectedTechs({ ...selectedTechs, [issue._id]: e.target.value })}
-                      >
-                        <option value="">Select Technician...</option>
-                        {eligibleReassign.map((w) => (
-                          <option key={w._id} value={w._id}>
-                            {w.name} {w.technicianId ? `(${w.technicianId})` : ''} - {w.specialization} ({w.activeAssignmentsCount}/{w.maxAssignments || 4})
-                          </option>
-                        ))}
-                      </select>
-                      <button
-                        onClick={() => handleManualAssign(issue._id)}
-                        disabled={!selectedTechs[issue._id] || manualAssigning[issue._id]}
-                        className="btn btn-primary"
-                        style={{ padding: '0.35rem 0.75rem', fontSize: '0.8rem' }}
-                      >
-                        {manualAssigning[issue._id] ? 'Saving...' : 'Reassign'}
-                      </button>
-                    </div>
+                    {!isCompleted && (
+                      <div className="flex items-center gap-1">
+                        <select
+                          className="form-select"
+                          style={{ padding: '0.35rem 0.5rem', fontSize: '0.8rem', flex: 1 }}
+                          value={selectedTechs[issue._id] || ''}
+                          onChange={(e) => setSelectedTechs({ ...selectedTechs, [issue._id]: e.target.value })}
+                        >
+                          <option value="">Select Technician...</option>
+                          {eligibleReassign.map((w) => (
+                            <option key={w._id} value={w._id}>
+                              {w.name} {w.technicianId ? `(${w.technicianId})` : ''} - {w.specialization} ({w.activeAssignmentsCount}/{w.maxAssignments || 4})
+                            </option>
+                          ))}
+                        </select>
+                        <button
+                          onClick={() => handleManualAssign(issue._id)}
+                          disabled={!selectedTechs[issue._id] || manualAssigning[issue._id]}
+                          className="btn btn-primary"
+                          style={{ padding: '0.35rem 0.75rem', fontSize: '0.8rem' }}
+                        >
+                          {manualAssigning[issue._id] ? 'Saving...' : 'Reassign'}
+                        </button>
+                      </div>
+                    )}
                     <Link
                       to={`/issues/${issue._id}`}
                       className="btn btn-secondary flex items-center gap-1"

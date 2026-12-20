@@ -819,12 +819,12 @@ exports.getStats = async (req, res) => {
 
     const total = issues.length;
     const isCompleted = (s) => ['Work Done', 'Resolved', 'Closed'].includes(s);
-    const pending = issues.filter((i) => ['Pending', 'Pending Assignment', 'Submitted'].includes(i.status)).length;
+    const pending = issues.filter((i) => ['Pending', 'Pending Assignment', 'Submitted', 'Reopened'].includes(i.status)).length;
     const assigned = issues.filter((i) => i.status === 'Assigned').length;
     const inProgress = issues.filter((i) => i.status === 'In Progress').length;
     const workDone = issues.filter((i) => isCompleted(i.status)).length;
-    const assignedCount = issues.filter((i) => Boolean(i.assignedTechnician) && !isCompleted(i.status)).length;
-    const unassignedCount = issues.filter((i) => !i.assignedTechnician && !isCompleted(i.status)).length;
+    const assignedCount = issues.filter((i) => Boolean(i.assignedTechnician)).length;
+    const unassignedCount = issues.filter((i) => !i.assignedTechnician).length;
     const critical = issues.filter((i) => i.priority === 'Critical').length;
     const resolutionPercentage = total === 0 ? 0 : Math.round((workDone / total) * 100);
 
@@ -891,7 +891,7 @@ exports.getStats = async (req, res) => {
       }));
 
     const unassignedIssues = issues
-      .filter((i) => !i.assignedTechnician && !isCompleted(i.status))
+      .filter((i) => !i.assignedTechnician)
       .map((i) => ({
         _id: i._id,
         title: i.title,
