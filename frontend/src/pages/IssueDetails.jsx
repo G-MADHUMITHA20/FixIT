@@ -17,14 +17,12 @@ import {
   Tag,
   Calendar,
   User,
-  Sparkles,
   AlertTriangle,
   Play,
   CheckSquare,
   RotateCcw,
   Phone,
   Mail,
-  Zap,
 } from 'lucide-react';
 
 const IssueDetails = () => {
@@ -42,7 +40,6 @@ const IssueDetails = () => {
   const [technicians, setTechnicians] = useState([]);
   const [selectedTechnician, setSelectedTechnician] = useState('');
   const [assigning, setAssigning] = useState(false);
-  const [autoAssigning, setAutoAssigning] = useState(false);
 
   const fetchIssue = useCallback(async () => {
     try {
@@ -133,23 +130,6 @@ const IssueDetails = () => {
       alert(err.response?.data?.message || 'Failed to reopen issue');
     } finally {
       setUpdating(false);
-    }
-  };
-
-  const handleTriggerAutoAssign = async () => {
-    setAutoAssigning(true);
-    try {
-      const res = await api.post(`/issues/${id}/auto-assign`);
-      if (res.data.success) {
-        alert(res.data.message || 'Worker automatically assigned!');
-      } else {
-        alert(`Auto-assignment warning: ${res.data.message}`);
-      }
-      await fetchIssue();
-    } catch (err) {
-      alert(err.response?.data?.message || 'Auto-assignment failed');
-    } finally {
-      setAutoAssigning(false);
     }
   };
 
@@ -326,44 +306,6 @@ const IssueDetails = () => {
             </div>
           )}
 
-          {/* Gemma 4 AI Analysis & Intelligence Card */}
-          {issue.aiClassification && (
-            <div
-              className="surface-card mb-4"
-              style={{
-                backgroundColor: 'rgba(59, 130, 246, 0.05)',
-                border: '1px solid rgba(59, 130, 246, 0.25)',
-                padding: '1.25rem',
-              }}
-            >
-              <div className="flex justify-between items-center mb-2">
-                <div className="flex items-center gap-2">
-                  <Sparkles size={18} color="var(--color-primary)" />
-                  <h4 style={{ margin: 0, fontSize: '1rem', color: 'var(--color-primary)', fontWeight: 600 }}>
-                    Gemma 4 Intelligent Classification
-                  </h4>
-                </div>
-                <span className="badge" style={{ fontSize: '0.75rem', background: issue.aiClassification.usedFallback ? 'var(--color-warning)' : 'var(--color-primary)', color: '#fff' }}>
-                  {issue.aiClassification.usedFallback ? 'Deterministic Heuristic Fallback' : 'Gemma 4 Local Inference'}
-                </span>
-              </div>
-              <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(200px, 1fr))', gap: '1rem', marginTop: '0.75rem' }}>
-                <div>
-                  <span style={{ fontSize: '0.75rem', textTransform: 'uppercase', color: 'var(--color-text-muted)', display: 'block' }}>Predicted Category</span>
-                  <span style={{ fontSize: '0.95rem', fontWeight: 600 }}>{issue.aiClassification.predictedCategory}</span>
-                </div>
-                <div>
-                  <span style={{ fontSize: '0.75rem', textTransform: 'uppercase', color: 'var(--color-text-muted)', display: 'block' }}>Issue Summary</span>
-                  <span style={{ fontSize: '0.95rem', color: 'var(--color-text-secondary)' }}>{issue.aiClassification.issueSummary}</span>
-                </div>
-                <div>
-                  <span style={{ fontSize: '0.75rem', textTransform: 'uppercase', color: 'var(--color-text-muted)', display: 'block' }}>AI Recommended Urgency</span>
-                  <span style={{ fontSize: '0.95rem', fontWeight: 600, textTransform: 'capitalize' }}>{issue.aiClassification.urgency}</span>
-                </div>
-              </div>
-            </div>
-          )}
-
           {/* Description */}
           <div className="mb-4">
             <h3 style={{ fontSize: '1.1rem', color: 'var(--color-text-primary)', borderBottom: '1px solid var(--color-border)', paddingBottom: '0.5rem', marginBottom: '0.75rem' }}>
@@ -472,35 +414,32 @@ const IssueDetails = () => {
                 )}
               </div>
 
-              {/* Admin Reassignment & Auto-Assign Controls */}
-              {user.role === 'admin' && (
+              {/* Admin Reassignment Controls */}
+              {user.role === 'admin' && issue.assignedTechnician && (
                 <div className="flex items-center gap-2" style={{ flexWrap: 'wrap' }}>
-                  <button
-                    onClick={handleTriggerAutoAssign}
-                    disabled={autoAssigning}
-                    className="btn btn-primary flex items-center gap-1"
-                    style={{ fontSize: '0.85rem', padding: '0.4rem 0.8rem' }}
-                    title="Run Gemma 4 Auto-Assignment Algorithm"
-                  >
-                    <Zap size={14} />
-                    {autoAssigning ? 'Auto-Assigning...' : 'Auto-Assign'}
-                  </button>
-
                   <select
                     className="form-select"
                     style={{ padding: '0.4rem 1.75rem 0.4rem 0.6rem', fontSize: '0.85rem', width: 'auto' }}
                     value={selectedTechnician}
                     onChange={(e) => setSelectedTechnician(e.target.value)}
                   >
-                    <option value="">Reassign Worker ▼</option>
-                    {technicians.map((t) => (
-                      <option key={t._id} value={t._id}>
-                        {t.name} ({t.specialization} - {t.activeAssignmentsCount}/{t.maxAssignments})
-                      </option>
-                    ))}
+                    <option value="">Reassign Technician ▼</option>
+                    {technicians
+                      .filter(
+                        (t) =>
+                          t.isActive &&
+                          t.availabilityStatus === 'Available' &&
+                          (t.activeAssignmentsCount || 0) < (t.maxAssignments || 4) &&
+                          t._id !== issue.assignedTechnician?._id
+                      )
+                      .map((t) => (
+                        <option key={t._id} value={t._id}>
+                          {t.name} {t.technicianId ? `(${t.technicianId})` : ''} - {t.specialization} ({t.activeAssignmentsCount}/{t.maxAssignments})
+                        </option>
+                      ))}
                   </select>
-                  <button onClick={handleManualAssign} disabled={assigning || !selectedTechnician} className="btn btn-secondary" style={{ padding: '0.4rem 0.8rem', fontSize: '0.85rem' }}>
-                    {assigning ? 'Assigning...' : 'Set Worker'}
+                  <button onClick={handleManualAssign} disabled={assigning || !selectedTechnician} className="btn btn-primary" style={{ padding: '0.4rem 0.8rem', fontSize: '0.85rem' }}>
+                    {assigning ? 'Reassigning...' : 'Reassign Technician'}
                   </button>
                 </div>
               )}

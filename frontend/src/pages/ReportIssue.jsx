@@ -124,9 +124,8 @@ const ReportIssue = () => {
                 color: 'var(--color-text-primary)',
               }}
             >
-              <span style={{ fontSize: '1.25rem' }}>✨</span>
               <div>
-                <strong>Gemma 4 Intelligent Dispatch:</strong> Simply write your complaint in natural language. FixIt AI classifies the issue, analyzes campus worker availability & workloads, and automatically dispatches the best technician.
+                <strong>Automatic Technician Dispatch:</strong> Describe your maintenance issue below and it will be automatically routed to an available technician.
               </div>
             </div>
 

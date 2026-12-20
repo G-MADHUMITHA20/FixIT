@@ -12,7 +12,6 @@ const {
   startWork,
   completeWork,
   reopenIssue,
-  autoAssignIssue,
 } = require('../controllers/issueController');
 
 const { protect } = require('../middleware/authMiddleware');
@@ -28,7 +27,6 @@ router.post('/:id/assign', protect, assignTechnician);
 router.post('/:id/start-work', protect, startWork);
 router.post('/:id/complete-work', protect, completeWork);
 router.post('/:id/reopen', protect, reopenIssue);
-router.post('/:id/auto-assign', protect, autoAssignIssue);
 
 router.route('/')
   .post(protect, createIssue)

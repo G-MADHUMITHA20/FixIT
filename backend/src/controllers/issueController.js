@@ -115,11 +115,11 @@ exports.createIssue = async (req, res) => {
     // 3. Save Issue in Database
     let issue = await MaintenanceIssue.create(req.body);
 
-    // Initial timeline entry
+    // Initial timeline entry (neutral wording)
     await IssueUpdate.create({
       issueId: issue._id,
       updatedBy: req.user.id,
-      note: `Complaint submitted by ${req.user.name}. Gemma 4 classification: [${issue.category}] - ${aiResult.issue_summary} (Urgency: ${aiResult.urgency}).`,
+      note: `Complaint submitted by ${req.user.name} (${issue.category}).`,
     });
 
     // 4. If Safety Hazard, immediately alert admins
@@ -142,8 +142,18 @@ exports.createIssue = async (req, res) => {
       });
     }
 
-    // 5. Run Automatic Worker Assignment Algorithm
-    const assignmentResult = await assignBestWorker(issue);
+    // 5. Run Automatic Worker Assignment Algorithm (non-fatal if no worker is available)
+    let assignmentResult = { assigned: false, reason: 'Pending automatic assignment' };
+    try {
+      assignmentResult = await assignBestWorker(issue);
+    } catch (assignErr) {
+      console.error('Automatic assignment error (complaint preserved):', assignErr.message);
+      await MaintenanceIssue.findByIdAndUpdate(issue._id, {
+        status: 'Pending Assignment',
+        assignmentStatus: 'failed_no_worker',
+        assignmentFailureReason: 'Automatic assignment encountered an error; queued for retry.',
+      });
+    }
 
     // Refetch the issue with all assignment fields populated
     const populatedIssue = await MaintenanceIssue.findById(issue._id)
@@ -651,6 +661,24 @@ exports.assignTechnician = async (req, res) => {
     const newWorker = await User.findById(technicianId);
     if (!newWorker || newWorker.role !== 'technician') {
       return res.status(400).json({ success: false, message: 'Invalid technician' });
+    }
+
+    if (newWorker.isActive === false) {
+      return res.status(400).json({ success: false, message: 'Selected technician account is inactive' });
+    }
+
+    if (newWorker.availabilityStatus !== 'Available') {
+      return res.status(400).json({
+        success: false,
+        message: `Selected technician is currently ${newWorker.availabilityStatus} and unavailable for assignment`,
+      });
+    }
+
+    if ((newWorker.activeAssignmentsCount || 0) >= (newWorker.maxAssignments || 4)) {
+      return res.status(400).json({
+        success: false,
+        message: `Selected technician has reached maximum workload (${newWorker.activeAssignmentsCount}/${newWorker.maxAssignments || 4})`,
+      });
     }
 
     const previousTechnician = issue.assignedTechnician;

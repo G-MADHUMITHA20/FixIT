@@ -283,6 +283,7 @@ const StudentDashboard = () => {
                           {issue.assignedTechnician ? (
                             <span className="flex items-center gap-1" style={{ fontSize: '0.85rem', fontWeight: 500, color: 'var(--color-text-primary)' }}>
                               <Wrench size={14} color="var(--color-primary)" /> {issue.assignedTechnician.name}
+                              {issue.assignedTechnician.technicianId ? ` (${issue.assignedTechnician.technicianId})` : ''}
                             </span>
                           ) : (
                             <span className="badge badge-warning" style={{ fontSize: '0.75rem' }}>
@@ -322,7 +323,7 @@ const StudentDashboard = () => {
                 <div>
                   <h3 style={{ margin: '0 0 0.25rem 0', color: '#fff', fontSize: '1.1rem' }}>Report an Issue</h3>
                   <p style={{ margin: 0, color: 'rgba(255,255,255,0.85)', fontSize: '0.9rem', lineHeight: 1.4 }}>
-                    Submit a complaint in natural language. Gemma 4 will automatically categorize and dispatch a technician.
+                    Submit a maintenance request and it will be automatically assigned to an available technician.
                   </p>
                 </div>
               </div>
