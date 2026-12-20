@@ -316,8 +316,8 @@ const IssueDetails = () => {
             </p>
           </div>
 
-          {/* Worker Actions Bar (Visible to Assigned Worker or Admin) */}
-          {(isAssignedWorker || user.role === 'admin') && (
+          {/* Worker Actions Bar (Start Work & Mark as Work Done exclusive to Assigned Technician) */}
+          {(isAssignedWorker || canReopen) && (
             <div className="surface-card mb-4" style={{ backgroundColor: 'var(--color-background)', border: '1px solid var(--color-border)', padding: '1.25rem' }}>
               <div className="flex justify-between items-center" style={{ flexWrap: 'wrap', gap: '1rem' }}>
                 <div>
@@ -328,13 +328,13 @@ const IssueDetails = () => {
                 </div>
 
                 <div className="flex gap-2">
-                  {issue.status === 'Assigned' && (
+                  {isAssignedWorker && issue.status === 'Assigned' && (
                     <button onClick={handleStartWork} disabled={updating} className="btn btn-primary flex items-center gap-2">
                       <Play size={16} /> {updating ? 'Starting...' : 'Start Work'}
                     </button>
                   )}
 
-                  {(issue.status === 'In Progress' || issue.status === 'Assigned') && (
+                  {isAssignedWorker && (issue.status === 'In Progress' || issue.status === 'Assigned') && (
                     <button
                       onClick={handleCompleteWork}
                       disabled={updating}
@@ -414,8 +414,8 @@ const IssueDetails = () => {
                 )}
               </div>
 
-              {/* Admin Reassignment Controls */}
-              {user.role === 'admin' && issue.assignedTechnician && (
+              {/* Admin Reassignment Controls (available for assigned and pending/unassigned complaints) */}
+              {user.role === 'admin' && !['Work Done', 'Resolved', 'Closed'].includes(issue.status) && (
                 <div className="flex items-center gap-2" style={{ flexWrap: 'wrap' }}>
                   <select
                     className="form-select"

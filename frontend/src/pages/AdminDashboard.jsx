@@ -36,28 +36,23 @@ const AdminDashboard = () => {
   const { portalConfig } = useContext(PortalContext);
   const [stats, setStats] = useState(null);
   const [workers, setWorkers] = useState([]);
-  const [unassignedIssues, setUnassignedIssues] = useState([]);
-  const [assignedIssues, setAssignedIssues] = useState([]);
+  const [openIssues, setOpenIssues] = useState([]);
   const [loading, setLoading] = useState(true);
   const [selectedTechs, setSelectedTechs] = useState({});
   const [manualAssigning, setManualAssigning] = useState({});
 
   const fetchDashboardData = useCallback(async () => {
     try {
-      const [statsRes, workersRes, issuesRes, allIssuesRes] = await Promise.all([
+      const [statsRes, workersRes, allIssuesRes] = await Promise.all([
         api.get('/issues/stats'),
         api.get('/admin/technicians'),
-        api.get('/issues?unassigned=true'),
         api.get('/issues?sort=newest'),
       ]);
       setStats(statsRes.data.data);
       setWorkers(workersRes.data.data || []);
-      setUnassignedIssues(issuesRes.data.data || []);
       const all = allIssuesRes.data.data || [];
-      setAssignedIssues(
-        all.filter(
-          (i) => i.assignedTechnician && (i.status === 'Assigned' || i.status === 'In Progress')
-        )
+      setOpenIssues(
+        all.filter((i) => !['Work Done', 'Resolved', 'Closed'].includes(i.status))
       );
     } catch (err) {
       console.error('Failed to load admin stats:', err);
@@ -196,7 +191,7 @@ const AdminDashboard = () => {
             <AlertTriangle size={22} /> Urgent Safety & Critical Complaints ({stats.criticalUnresolved.length})
           </h3>
           <p style={{ margin: '0 0 1rem 0', fontSize: '0.9rem', color: 'var(--color-text-secondary)' }}>
-            Safety heuristics and AI classifications flagged these complaints for immediate resolution.
+            Safety checks flagged these complaints for immediate resolution.
           </p>
           <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(280px, 1fr))', gap: '1rem' }}>
             {stats.criticalUnresolved.map((issue) => (
@@ -232,40 +227,49 @@ const AdminDashboard = () => {
       <h3 style={{ fontSize: '1.1rem', marginBottom: '1rem', color: 'var(--color-text-primary)' }}>
         Key Operational Metrics
       </h3>
-      <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(180px, 1fr))', gap: '1.25rem', marginBottom: '2.5rem' }}>
+      <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(160px, 1fr))', gap: '1.25rem', marginBottom: '2.5rem' }}>
         <div className="surface-card" style={{ borderTop: '4px solid var(--color-text-muted)' }}>
           <h3 style={{ margin: 0, fontSize: '0.85rem', color: 'var(--color-text-secondary)', textTransform: 'uppercase' }}>
             Total Complaints
           </h3>
           <p style={{ margin: '0.5rem 0 0 0', fontSize: '2rem', fontWeight: 700, color: 'var(--color-text-primary)' }}>
-            {stats.totalIssues}
+            {stats.total ?? 0}
           </p>
         </div>
 
         <div className="surface-card" style={{ borderTop: '4px solid var(--color-warning)' }}>
           <h3 style={{ margin: 0, fontSize: '0.85rem', color: 'var(--color-text-secondary)', textTransform: 'uppercase' }}>
-            Pending Assignments
+            Pending / Unassigned
           </h3>
           <p style={{ margin: '0.5rem 0 0 0', fontSize: '2rem', fontWeight: 700, color: 'var(--color-warning)' }}>
-            {unassignedIssues.length}
+            {stats.unassignedCount ?? 0}
+          </p>
+        </div>
+
+        <div className="surface-card" style={{ borderTop: '4px solid var(--color-primary)' }}>
+          <h3 style={{ margin: 0, fontSize: '0.85rem', color: 'var(--color-text-secondary)', textTransform: 'uppercase' }}>
+            Assigned
+          </h3>
+          <p style={{ margin: '0.5rem 0 0 0', fontSize: '2rem', fontWeight: 700, color: 'var(--color-primary)' }}>
+            {stats.assigned ?? 0}
           </p>
         </div>
 
         <div className="surface-card" style={{ borderTop: '4px solid var(--color-info)' }}>
           <h3 style={{ margin: 0, fontSize: '0.85rem', color: 'var(--color-text-secondary)', textTransform: 'uppercase' }}>
-            Active In Progress
+            In Progress
           </h3>
           <p style={{ margin: '0.5rem 0 0 0', fontSize: '2rem', fontWeight: 700, color: 'var(--color-info)' }}>
-            {stats.activeIssues}
+            {stats.inProgress ?? 0}
           </p>
         </div>
 
         <div className="surface-card" style={{ borderTop: '4px solid var(--color-success)' }}>
           <h3 style={{ margin: 0, fontSize: '0.85rem', color: 'var(--color-text-secondary)', textTransform: 'uppercase' }}>
-            Resolved Complaints
+            Completed / Resolved
           </h3>
           <p style={{ margin: '0.5rem 0 0 0', fontSize: '2rem', fontWeight: 700, color: 'var(--color-success)' }}>
-            {stats.resolvedIssues}
+            {stats.workDone ?? 0}
           </p>
         </div>
 
@@ -279,22 +283,26 @@ const AdminDashboard = () => {
         </div>
       </div>
 
-      {/* Unassigned Issues & Assignment Section */}
-      {/* Active Technician Assignments (Admin Reassignment) */}
-      {assignedIssues.length > 0 && (
-        <div className="mb-4">
-          <div className="flex justify-between items-center mb-3" style={{ flexWrap: 'wrap', gap: '0.5rem' }}>
-            <div className="flex items-center gap-2">
-              <Wrench size={20} color="var(--color-primary)" />
-              <h3 style={{ fontSize: '1.15rem', margin: 0, color: 'var(--color-text-primary)' }}>
-                Active Technician Assignments ({assignedIssues.length})
-              </h3>
-            </div>
+      {/* Unified Open Complaints & Technician Reassignment */}
+      <div className="mb-4">
+        <div className="flex justify-between items-center mb-3" style={{ flexWrap: 'wrap', gap: '0.5rem' }}>
+          <div className="flex items-center gap-2">
+            <Wrench size={20} color="var(--color-primary)" />
+            <h3 style={{ fontSize: '1.15rem', margin: 0, color: 'var(--color-text-primary)' }}>
+              Complaint Assignments &amp; Monitoring ({openIssues.length})
+            </h3>
           </div>
+        </div>
 
+        {openIssues.length === 0 ? (
+          <div className="surface-card text-center" style={{ padding: '2rem', color: 'var(--color-text-muted)' }}>
+            All campus complaints have been completed.
+          </div>
+        ) : (
           <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(340px, 1fr))', gap: '1rem' }}>
-            {assignedIssues.map((issue) => {
+            {openIssues.map((issue) => {
               const currentTechId = issue.assignedTechnician?._id;
+              const isAssigned = Boolean(issue.assignedTechnician);
               const eligibleReassign = workers.filter(
                 (w) =>
                   w.isActive &&
@@ -308,7 +316,7 @@ const AdminDashboard = () => {
                   key={issue._id}
                   className="surface-card"
                   style={{
-                    borderLeft: '4px solid var(--color-primary)',
+                    borderLeft: `4px solid ${isAssigned ? 'var(--color-primary)' : 'var(--color-warning)'}`,
                     padding: '1.25rem',
                     display: 'flex',
                     flexDirection: 'column',
@@ -331,9 +339,23 @@ const AdminDashboard = () => {
                       {issue.category} &bull; {issue.location}
                     </p>
                     <div style={{ fontSize: '0.85rem', padding: '0.5rem 0.7rem', background: 'var(--color-background)', borderRadius: 'var(--radius-sm)', marginBottom: '0.75rem' }}>
-                      <strong>Assigned Technician:</strong> {issue.assignedTechnician?.name}
-                      {issue.assignedTechnician?.technicianId ? ` (${issue.assignedTechnician.technicianId})` : ''}
+                      {isAssigned ? (
+                        <>
+                          <strong>Assigned Technician:</strong> {issue.assignedTechnician.name}
+                          {issue.assignedTechnician.technicianId ? ` (${issue.assignedTechnician.technicianId})` : ''}
+                        </>
+                      ) : (
+                        <>
+                          <strong>Assignment Status:</strong>{' '}
+                          <span style={{ color: 'var(--color-warning)', fontWeight: 600 }}>Pending Assignment</span>
+                        </>
+                      )}
                     </div>
+                    {!isAssigned && issue.assignmentFailureReason && (
+                      <div style={{ fontSize: '0.78rem', color: 'var(--color-warning)', background: 'color-mix(in srgb, var(--color-warning) 8%, var(--color-surface))', padding: '0.4rem 0.6rem', borderRadius: 'var(--radius-sm)', marginBottom: '0.75rem' }}>
+                        <strong>Notice:</strong> {issue.assignmentFailureReason}
+                      </div>
+                    )}
                   </div>
 
                   <div style={{ paddingTop: '0.75rem', borderTop: '1px solid var(--color-border)', display: 'flex', flexDirection: 'column', gap: '0.5rem' }}>
@@ -344,7 +366,7 @@ const AdminDashboard = () => {
                         value={selectedTechs[issue._id] || ''}
                         onChange={(e) => setSelectedTechs({ ...selectedTechs, [issue._id]: e.target.value })}
                       >
-                        <option value="">Reassign Technician...</option>
+                        <option value="">Select Technician...</option>
                         {eligibleReassign.map((w) => (
                           <option key={w._id} value={w._id}>
                             {w.name} {w.technicianId ? `(${w.technicianId})` : ''} - {w.specialization} ({w.activeAssignmentsCount}/{w.maxAssignments || 4})
@@ -372,68 +394,8 @@ const AdminDashboard = () => {
               );
             })}
           </div>
-        </div>
-      )}
-
-      {/* Unassigned / Pending Assignment Queue */}
-      {unassignedIssues.length > 0 && (
-        <div className="mb-4">
-          <div className="flex justify-between items-center mb-3" style={{ flexWrap: 'wrap', gap: '0.5rem' }}>
-            <div className="flex items-center gap-2">
-              <AlertCircle size={20} color="var(--color-warning)" />
-              <h3 style={{ fontSize: '1.15rem', margin: 0, color: 'var(--color-text-primary)' }}>
-                Pending / Unassigned Complaints ({unassignedIssues.length})
-              </h3>
-            </div>
-          </div>
-
-          <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(320px, 1fr))', gap: '1rem' }}>
-            {unassignedIssues.map((issue) => (
-              <div
-                key={issue._id}
-                className="surface-card"
-                style={{
-                  borderLeft: '4px solid var(--color-warning)',
-                  padding: '1.25rem',
-                  display: 'flex',
-                  flexDirection: 'column',
-                  justifyContent: 'space-between',
-                }}
-              >
-                <div>
-                  <div className="flex justify-between items-start mb-2">
-                    <span style={{ fontSize: '0.8rem', fontWeight: 700, color: 'var(--color-primary)' }}>
-                      #{issue._id.toString().slice(-6).toUpperCase()}
-                    </span>
-                    <span className="badge badge-pending">Pending Assignment</span>
-                  </div>
-                  <h4 style={{ margin: '0 0 0.5rem 0', fontSize: '1.05rem', color: 'var(--color-text-primary)' }}>
-                    {issue.title}
-                  </h4>
-                  <p style={{ margin: '0 0 0.75rem 0', fontSize: '0.85rem', color: 'var(--color-text-secondary)' }}>
-                    {issue.category} &bull; {issue.location}
-                  </p>
-                  {issue.assignmentFailureReason && (
-                    <div style={{ fontSize: '0.78rem', color: 'var(--color-warning)', background: 'color-mix(in srgb, var(--color-warning) 8%, var(--color-surface))', padding: '0.4rem 0.6rem', borderRadius: 'var(--radius-sm)', marginBottom: '0.75rem' }}>
-                      <strong>Notice:</strong> {issue.assignmentFailureReason}
-                    </div>
-                  )}
-                </div>
-
-                <div style={{ paddingTop: '0.75rem', borderTop: '1px solid var(--color-border)', display: 'flex', flexDirection: 'column', gap: '0.5rem' }}>
-                  <Link
-                    to={`/issues/${issue._id}`}
-                    className="btn btn-secondary flex items-center gap-1"
-                    style={{ fontSize: '0.8rem', padding: '0.4rem 0.6rem', justifyContent: 'center' }}
-                  >
-                    <ExternalLink size={14} /> View Details
-                  </Link>
-                </div>
-              </div>
-            ))}
-          </div>
-        </div>
-      )}
+        )}
+      </div>
 
       {/* Analytics Charts */}
       <h3 style={{ fontSize: '1.1rem', marginBottom: '1rem', color: 'var(--color-text-primary)' }}>

@@ -329,10 +329,10 @@ exports.startWork = async (req, res) => {
       return res.status(404).json({ success: false, message: 'Issue not found' });
     }
 
-    // Only assigned worker or admin can start work
+    // Only assigned technician can start work
     const isAssignedWorker = issue.assignedTechnician && issue.assignedTechnician.toString() === req.user.id;
-    if (req.user.role !== 'admin' && !isAssignedWorker) {
-      return res.status(403).json({ success: false, message: 'Only the assigned technician or administrator can start work on this task' });
+    if (!isAssignedWorker) {
+      return res.status(403).json({ success: false, message: 'Only the assigned technician can start work on this task' });
     }
 
     const previousStatus = issue.status;
@@ -395,10 +395,10 @@ exports.completeWork = async (req, res) => {
       return res.status(404).json({ success: false, message: 'Issue not found' });
     }
 
-    // Only assigned worker or admin can mark work done
+    // Only assigned technician can mark work done
     const isAssignedWorker = issue.assignedTechnician && issue.assignedTechnician.toString() === req.user.id;
-    if (req.user.role !== 'admin' && !isAssignedWorker) {
-      return res.status(403).json({ success: false, message: 'Only the assigned technician or administrator can complete this task' });
+    if (!isAssignedWorker) {
+      return res.status(403).json({ success: false, message: 'Only the assigned technician can complete this task' });
     }
 
     const previousStatus = issue.status;
@@ -818,10 +818,13 @@ exports.getStats = async (req, res) => {
     const issues = await MaintenanceIssue.find();
 
     const total = issues.length;
-    const pending = issues.filter((i) => i.status === 'Pending').length;
+    const isCompleted = (s) => ['Work Done', 'Resolved', 'Closed'].includes(s);
+    const pending = issues.filter((i) => ['Pending', 'Pending Assignment', 'Submitted'].includes(i.status)).length;
     const assigned = issues.filter((i) => i.status === 'Assigned').length;
     const inProgress = issues.filter((i) => i.status === 'In Progress').length;
-    const workDone = issues.filter((i) => i.status === 'Work Done' || i.status === 'Resolved').length;
+    const workDone = issues.filter((i) => isCompleted(i.status)).length;
+    const assignedCount = issues.filter((i) => Boolean(i.assignedTechnician) && !isCompleted(i.status)).length;
+    const unassignedCount = issues.filter((i) => !i.assignedTechnician && !isCompleted(i.status)).length;
     const critical = issues.filter((i) => i.priority === 'Critical').length;
     const resolutionPercentage = total === 0 ? 0 : Math.round((workDone / total) * 100);
 
@@ -888,7 +891,7 @@ exports.getStats = async (req, res) => {
       }));
 
     const unassignedIssues = issues
-      .filter((i) => i.status === 'Pending' && !i.assignedTechnician)
+      .filter((i) => !i.assignedTechnician && !isCompleted(i.status))
       .map((i) => ({
         _id: i._id,
         title: i.title,
@@ -906,10 +909,15 @@ exports.getStats = async (req, res) => {
       success: true,
       data: {
         total,
+        totalIssues: total,
         pending,
         assigned,
+        assignedCount,
+        unassignedCount,
         inProgress,
+        activeIssues: inProgress,
         resolved: workDone,
+        resolvedIssues: workDone,
         workDone,
         critical,
         resolutionPercentage,
