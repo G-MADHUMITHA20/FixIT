@@ -13,11 +13,13 @@ const authRoutes = require('./routes/authRoutes');
 const issueRoutes = require('./routes/issueRoutes');
 const adminRoutes = require('./routes/adminRoutes');
 const notificationRoutes = require('./routes/notificationRoutes');
+const portalRoutes = require('./routes/portalRoutes');
 
 app.use('/api/auth', authRoutes);
 app.use('/api/issues', issueRoutes);
 app.use('/api/admin', adminRoutes);
 app.use('/api/notifications', notificationRoutes);
+app.use('/api/portal-config', portalRoutes);
 
 // Real-time Server-Sent Events (SSE) connection endpoint
 app.get('/api/events', (req, res) => {

@@ -2,7 +2,7 @@ const User = require('../models/User');
 const MaintenanceIssue = require('../models/MaintenanceIssue');
 const eventService = require('../services/eventService');
 const { assignBestWorker } = require('../services/assignmentService');
-const { seedTechnicians, DEMO_WORKERS_32 } = require('../../scripts/seedTechnicians');
+const { syncAll } = require('../services/syncService');
 
 // @desc    Create staff account
 // @route   POST /api/admin/staff
@@ -15,8 +15,8 @@ exports.createStaff = async (req, res) => {
       return res.status(400).json({ success: false, message: 'Please provide name, email, and password' });
     }
 
-    if (process.env.COLLEGE_EMAIL_DOMAIN && !email.endsWith(`@${process.env.COLLEGE_EMAIL_DOMAIN}`)) {
-      return res.status(400).json({ success: false, message: `Please use a valid @${process.env.COLLEGE_EMAIL_DOMAIN} email address` });
+    if (!/^\S+@\S+\.\S+$/.test(email.trim())) {
+      return res.status(400).json({ success: false, message: 'Please provide a valid email address' });
     }
 
     const userExists = await User.findOne({ email: email.toLowerCase().trim() });
@@ -46,26 +46,6 @@ exports.createStaff = async (req, res) => {
   }
 };
 
-// @desc    Seed or synchronize 32 demo workers (4 per specialization)
-// @route   POST /api/admin/workers/seed-demo
-// @access  Private/Admin
-exports.seedDemoWorkers = async (req, res) => {
-  try {
-    const result = await seedTechnicians();
-    eventService.broadcast('worker_created', {
-      action: 'seed_demo_workers',
-      total: result.total,
-    });
-    res.status(200).json({
-      success: true,
-      message: `Successfully initialized ${result.total} demo workers across all specializations.`,
-      data: result,
-    });
-  } catch (error) {
-    res.status(500).json({ success: false, message: error.message });
-  }
-};
-
 // @desc    Create technician / worker account with professional details & validation
 // @route   POST /api/admin/technicians or /api/admin/workers
 // @access  Private/Admin
@@ -84,7 +64,6 @@ exports.createTechnician = async (req, res) => {
       maxAssignments = 4,
       phone = '',
       availabilityStatus = 'Available',
-      isDemo = false,
     } = req.body;
 
     // 1. Validate required fields
@@ -142,7 +121,6 @@ exports.createTechnician = async (req, res) => {
       availabilityStatus,
       isAvailable: isAvail,
       isActive: true,
-      isDemo: Boolean(isDemo),
       phone: phone.trim(),
     });
 
@@ -176,7 +154,6 @@ exports.createTechnician = async (req, res) => {
         completedAssignmentsCount: user.completedAssignmentsCount,
         maxAssignments: user.maxAssignments,
         isActive: user.isActive,
-        isDemo: user.isDemo,
         phone: user.phone,
       },
     });
@@ -305,8 +282,8 @@ exports.updateWorker = async (req, res) => {
     }
     if (maxAssignments !== undefined) worker.maxAssignments = Math.max(1, Number(maxAssignments) || 4);
     if (isActive !== undefined) worker.isActive = Boolean(isActive);
-    if (req.body.isDemo !== undefined) worker.isDemo = Boolean(req.body.isDemo);
     if (phone !== undefined) worker.phone = phone.trim();
+    worker.lastEditedSource = 'ui';
 
     await worker.save();
 
@@ -546,6 +523,106 @@ exports.getAssignmentMetrics = async (req, res) => {
         autoAssignedCount,
         workersBySpecialization,
       },
+    });
+  } catch (error) {
+    res.status(500).json({ success: false, message: error.message });
+  }
+};
+
+// @desc    Get all staff accounts
+// @route   GET /api/admin/staff
+// @access  Private/Admin
+exports.getStaffMembers = async (req, res) => {
+  try {
+    const staff = await User.find({ role: 'staff' }).select('-password').sort({ name: 1 });
+    res.status(200).json({
+      success: true,
+      count: staff.length,
+      data: staff,
+    });
+  } catch (error) {
+    res.status(500).json({ success: false, message: error.message });
+  }
+};
+
+// @desc    Update staff account details
+// @route   PUT /api/admin/staff/:id
+// @access  Private/Admin
+exports.updateStaffMember = async (req, res) => {
+  try {
+    const staff = await User.findOne({ _id: req.params.id, role: 'staff' });
+    if (!staff) {
+      return res.status(404).json({ success: false, message: 'Staff member not found' });
+    }
+
+    const { name, email, department, phone, isActive } = req.body;
+
+    if (name !== undefined) {
+      if (!name.trim()) {
+        return res.status(400).json({ success: false, message: 'Staff name cannot be empty' });
+      }
+      staff.name = name.trim();
+    }
+
+    if (email !== undefined) {
+      const normalizedEmail = email.toLowerCase().trim();
+      if (!/^\S+@\S+\.\S+$/.test(normalizedEmail)) {
+        return res.status(400).json({ success: false, message: 'Please provide a valid email address' });
+      }
+      if (normalizedEmail !== staff.email) {
+        const duplicate = await User.findOne({ email: normalizedEmail, _id: { $ne: staff._id } });
+        if (duplicate) {
+          return res.status(400).json({ success: false, message: 'A user with this email already exists' });
+        }
+        staff.email = normalizedEmail;
+      }
+    }
+
+    if (department !== undefined) staff.department = department.trim();
+    if (phone !== undefined) staff.phone = phone.trim();
+    if (isActive !== undefined) staff.isActive = Boolean(isActive);
+    staff.lastEditedSource = 'ui';
+
+    await staff.save();
+
+    eventService.broadcast('staff_updated', {
+      id: staff._id,
+      name: staff.name,
+      email: staff.email,
+      department: staff.department,
+      isActive: staff.isActive,
+    });
+
+    res.status(200).json({
+      success: true,
+      message: 'Staff record saved to MongoDB',
+      data: {
+        _id: staff._id,
+        id: staff._id,
+        name: staff.name,
+        email: staff.email,
+        role: staff.role,
+        department: staff.department,
+        phone: staff.phone,
+        isActive: staff.isActive,
+      },
+    });
+  } catch (error) {
+    res.status(500).json({ success: false, message: error.message });
+  }
+};
+
+// @desc    Trigger controlled seed/configuration synchronization
+// @route   POST /api/admin/sync
+// @access  Private/Admin
+exports.syncDatabase = async (req, res) => {
+  try {
+    const force = Boolean(req.body?.force);
+    const results = await syncAll({ force, reason: 'admin_api' });
+    res.status(200).json({
+      success: true,
+      message: 'Synchronization completed',
+      data: results,
     });
   } catch (error) {
     res.status(500).json({ success: false, message: error.message });

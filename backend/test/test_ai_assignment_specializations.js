@@ -54,9 +54,9 @@ async function runVerification() {
   await mongoose.connect(process.env.MONGO_URI, { serverSelectionTimeoutMS: 10000 });
   console.log('✓ Connected to MongoDB Atlas\n');
 
-  // Verify that the 32 demo workers exist
-  const workerCount = await User.countDocuments({ role: 'technician', isDemo: true });
-  console.log(`Demo Workers in Atlas Database: ${workerCount} / 32`);
+  // Verify active technicians exist
+  const workerCount = await User.countDocuments({ role: 'technician', isActive: true });
+  console.log(`Active Technicians in Database: ${workerCount}`);
 
   // Ensure a test student exists to report complaints
   let student = await User.findOne({ email: 'test.student@fixit.campus' });

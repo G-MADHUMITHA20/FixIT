@@ -1,6 +1,7 @@
 import { useState, useContext } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import { AuthContext } from '../context/AuthContext';
+import { PortalContext } from '../context/PortalContext';
 import { ShieldCheck, UserPlus } from 'lucide-react';
 
 const Register = () => {
@@ -12,6 +13,7 @@ const Register = () => {
   const [loading, setLoading] = useState(false);
   
   const { register } = useContext(AuthContext);
+  const { portalConfig } = useContext(PortalContext);
   const navigate = useNavigate();
 
   const handleSubmit = async (e) => {
@@ -49,11 +51,11 @@ const Register = () => {
           <div style={{ position: 'relative', zIndex: 1 }}>
             <div style={{ display: 'flex', alignItems: 'center', gap: '0.75rem', marginBottom: '1.5rem' }}>
               <ShieldCheck size={48} color="#fff" />
-              <h1 style={{ margin: 0, fontSize: '2.5rem', color: '#fff', letterSpacing: '-0.025em' }}>FIXIT</h1>
+              <h1 style={{ margin: 0, fontSize: '2.5rem', color: '#fff', letterSpacing: '-0.025em' }}>{portalConfig?.portalName || 'FIXIT'}</h1>
             </div>
             
             <h2 style={{ fontSize: '1.5rem', fontWeight: 500, margin: '0 0 1rem 0', color: '#e2e8f0', lineHeight: 1.4 }}>
-              Campus Maintenance<br/>Management System
+              {portalConfig?.portalSubtitle || 'Campus Maintenance Management System'}
             </h2>
             
             <div style={{ width: '40px', height: '4px', backgroundColor: '#60a5fa', marginBottom: '1.5rem' }}></div>
@@ -68,7 +70,7 @@ const Register = () => {
         <div style={{ flex: 1, padding: '3rem', display: 'flex', flexDirection: 'column', justifyContent: 'center', backgroundColor: 'var(--color-surface)' }}>
           <div style={{ maxWidth: '360px', width: '100%', margin: '0 auto' }}>
             <h2 style={{ margin: '0 0 0.5rem 0', color: 'var(--color-text-primary)' }}>Create an Account</h2>
-            <p style={{ margin: '0 0 1.5rem 0', color: 'var(--color-text-secondary)', fontSize: '0.95rem' }}>Register with your institutional email.</p>
+            <p style={{ margin: '0 0 1.5rem 0', color: 'var(--color-text-secondary)', fontSize: '0.95rem' }}>Register with your campus email address.</p>
             
             {error && (
               <div className="alert alert-danger">
@@ -82,7 +84,7 @@ const Register = () => {
                 <input
                   id="name"
                   type="text"
-                  placeholder="John Doe"
+                  placeholder="Enter your full name"
                   value={name}
                   onChange={(e) => setName(e.target.value)}
                   required
@@ -91,11 +93,11 @@ const Register = () => {
               </div>
 
               <div className="form-group" style={{ margin: 0 }}>
-                <label className="form-label" htmlFor="email">Institutional Email</label>
+                <label className="form-label" htmlFor="email">Email Address</label>
                 <input
                   id="email"
                   type="email"
-                  placeholder="student@saveetha.edu"
+                  placeholder="Enter your email address"
                   value={email}
                   onChange={(e) => setEmail(e.target.value)}
                   required

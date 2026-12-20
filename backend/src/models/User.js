@@ -105,13 +105,18 @@ const userSchema = new mongoose.Schema(
       type: Boolean,
       default: true,
     },
-    isDemo: {
-      type: Boolean,
-      default: false,
-    },
     phone: {
       type: String,
       default: '',
+    },
+    syncKey: {
+      type: String,
+      sparse: true,
+      index: true,
+    },
+    lastEditedSource: {
+      type: String,
+      enum: ['seed', 'ui'],
     },
   },
   { timestamps: true }

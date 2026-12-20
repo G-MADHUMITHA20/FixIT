@@ -10,7 +10,6 @@ import {
   Mail,
   ToggleLeft,
   ToggleRight,
-  Layers,
   Activity,
   Edit2,
   Trash2,
@@ -39,7 +38,6 @@ const SPECIALIZATIONS = [
 const ManageTechnicians = () => {
   const [technicians, setTechnicians] = useState([]);
   const [loading, setLoading] = useState(false);
-  const [seeding, setSeeding] = useState(false);
   const [filterSpec, setFilterSpec] = useState('All');
   const [filterStatus, setFilterStatus] = useState('All');
   const [searchQuery, setSearchQuery] = useState('');
@@ -62,7 +60,6 @@ const ManageTechnicians = () => {
     availabilityStatus: 'Available',
     maxAssignments: 4,
     isActive: true,
-    isDemo: false,
   });
 
   const fetchTechnicians = useCallback(async () => {
@@ -105,7 +102,6 @@ const ManageTechnicians = () => {
       availabilityStatus: 'Available',
       maxAssignments: 4,
       isActive: true,
-      isDemo: false,
     });
     setError('');
     setIsModalOpen(true);
@@ -126,7 +122,6 @@ const ManageTechnicians = () => {
       availabilityStatus: tech.availabilityStatus || 'Available',
       maxAssignments: tech.maxAssignments || 4,
       isActive: tech.isActive !== undefined ? tech.isActive : true,
-      isDemo: Boolean(tech.isDemo),
     });
     setError('');
     setIsModalOpen(true);
@@ -172,22 +167,6 @@ const ManageTechnicians = () => {
     }
   };
 
-  const handleSeedDemo = async () => {
-    if (!window.confirm('Initialize or sync the 32 demo technicians across all campus specializations in MongoDB Atlas?')) return;
-    setSeeding(true);
-    setError('');
-    setSuccess('');
-    try {
-      const res = await api.post('/admin/workers/seed-demo');
-      setSuccess(res.data.message || 'Successfully initialized 32 demo technicians.');
-      fetchTechnicians();
-    } catch (err) {
-      setError(err.response?.data?.message || 'Failed to seed demo technicians');
-    } finally {
-      setSeeding(false);
-    }
-  };
-
   const handleUpdateAvailability = async (workerId, newStatus) => {
     try {
       await api.put(`/admin/workers/${workerId}`, {
@@ -227,7 +206,6 @@ const ManageTechnicians = () => {
     if (filterStatus === 'Busy' && tech.availabilityStatus !== 'Busy') return false;
     if (filterStatus === 'Unavailable' && tech.availabilityStatus !== 'Unavailable') return false;
     if (filterStatus === 'Inactive' && tech.isActive !== false) return false;
-    if (filterStatus === 'Demo' && !tech.isDemo) return false;
 
     if (searchQuery.trim()) {
       const q = searchQuery.toLowerCase();
@@ -261,15 +239,6 @@ const ManageTechnicians = () => {
             style={{ fontSize: '0.85rem', padding: '0.5rem 1rem' }}
           >
             <Plus size={16} /> Add Technician
-          </button>
-          <button
-            onClick={handleSeedDemo}
-            disabled={seeding}
-            className="btn btn-secondary flex items-center gap-1"
-            style={{ fontSize: '0.85rem', padding: '0.5rem 0.9rem' }}
-            title="Populate 32 demo technicians across all 8 specializations"
-          >
-            <Layers size={16} /> {seeding ? 'Syncing...' : 'Sync Demo Techs (32)'}
           </button>
         </div>
       </div>
@@ -321,7 +290,6 @@ const ManageTechnicians = () => {
               <option value="Busy">Busy Only</option>
               <option value="Unavailable">Unavailable Only</option>
               <option value="Inactive">Inactive</option>
-              <option value="Demo">Demo Records</option>
             </select>
           </div>
         </div>
@@ -360,11 +328,6 @@ const ManageTechnicians = () => {
                       <div>
                         <div className="flex items-center gap-2">
                           <strong style={{ fontSize: '0.95rem' }}>{tech.name}</strong>
-                          {tech.isDemo && (
-                            <span className="badge" style={{ backgroundColor: 'rgba(234, 179, 8, 0.15)', color: '#b45309', fontSize: '0.7rem' }}>
-                              Demo
-                            </span>
-                          )}
                         </div>
                         <span style={{ fontSize: '0.8rem', color: 'var(--color-primary)', fontWeight: 600 }}>
                           {techId}
@@ -664,18 +627,6 @@ const ManageTechnicians = () => {
                     <option value="Unavailable">Unavailable</option>
                   </select>
                 </div>
-              </div>
-
-              <div className="flex items-center gap-2 mt-2">
-                <input
-                  type="checkbox"
-                  id="isDemo"
-                  checked={formData.isDemo}
-                  onChange={(e) => setFormData({ ...formData, isDemo: e.target.checked })}
-                />
-                <label htmlFor="isDemo" style={{ fontSize: '0.85rem', cursor: 'pointer' }}>
-                  Mark as Demo Technician Record
-                </label>
               </div>
 
               <div className="flex justify-end gap-2 mt-3" style={{ borderTop: '1px solid var(--color-border)', paddingTop: '1rem' }}>

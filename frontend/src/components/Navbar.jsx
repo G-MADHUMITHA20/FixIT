@@ -2,6 +2,7 @@ import { useContext, useState, useEffect } from 'react';
 import { Link, useNavigate, useLocation } from 'react-router-dom';
 import { AuthContext } from '../context/AuthContext';
 import { ThemeContext } from '../context/ThemeContext';
+import { PortalContext } from '../context/PortalContext';
 import { Sun, Moon, LogOut, ShieldCheck, User, Bell } from 'lucide-react';
 import api from '../services/api';
 import realtime from '../services/realtime';
@@ -9,6 +10,7 @@ import realtime from '../services/realtime';
 const Navbar = () => {
   const { user, logout } = useContext(AuthContext);
   const { theme, toggleTheme } = useContext(ThemeContext);
+  const { portalConfig } = useContext(PortalContext);
   const navigate = useNavigate();
   const location = useLocation();
   const [notifications, setNotifications] = useState([]);
@@ -62,7 +64,7 @@ const Navbar = () => {
       <div className="app-header-left">
         <Link to="/" className="app-brand">
           <ShieldCheck size={28} color="var(--color-primary)" />
-          <h1>FIXIT</h1>
+          <h1>{portalConfig?.portalName || 'FIXIT'}</h1>
         </Link>
         
         {user && (
@@ -72,6 +74,7 @@ const Navbar = () => {
                 <Link to="/admin-dashboard" className={`app-nav-link ${isActive('/admin-dashboard')}`}>Dashboard</Link>
                 <Link to="/public-issues" className={`app-nav-link ${isActive('/public-issues')}`}>All Issues</Link>
                 <Link to="/admin/technicians" className={`app-nav-link ${isActive('/admin/technicians')}`}>Technicians</Link>
+                <Link to="/admin/settings" className={`app-nav-link ${isActive('/admin/settings')}`}>Portal Settings</Link>
               </>
             ) : user.role === 'technician' ? (
               <>

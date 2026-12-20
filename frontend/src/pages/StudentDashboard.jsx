@@ -1,5 +1,6 @@
 import { useContext, useEffect, useState, useCallback } from 'react';
 import { AuthContext } from '../context/AuthContext';
+import { PortalContext } from '../context/PortalContext';
 import {
   ShieldCheck,
   BarChart2,
@@ -13,13 +14,21 @@ import {
   MapPin,
   Calendar,
   Wrench,
+  Edit2,
+  Save,
+  X,
 } from 'lucide-react';
 import { Link } from 'react-router-dom';
 import api from '../services/api';
 import realtime from '../services/realtime';
 
 const StudentDashboard = () => {
-  const { user } = useContext(AuthContext);
+  const { user, updateProfile } = useContext(AuthContext);
+  const { portalConfig } = useContext(PortalContext);
+  const [editingProfile, setEditingProfile] = useState(false);
+  const [profileForm, setProfileForm] = useState({ name: '', email: '', department: '', phone: '' });
+  const [profileSaveState, setProfileSaveState] = useState('idle');
+  const [profileMessage, setProfileMessage] = useState('');
   const [stats, setStats] = useState({
     myActive: 0,
     myResolved: 0,
@@ -77,11 +86,117 @@ const StudentDashboard = () => {
 
   return (
     <>
-      <div className="page-title">
-        <ShieldCheck size={28} color="var(--color-primary)" />
-        <h2 style={{ margin: 0 }}>{user?.role === 'staff' ? 'Staff Maintenance Portal' : 'Student Maintenance Portal'}</h2>
+      <div className="page-title flex items-center justify-between" style={{ flexWrap: 'wrap', gap: '1rem' }}>
+        <div className="flex items-center gap-2">
+          <ShieldCheck size={28} color="var(--color-primary)" />
+          <h2 style={{ margin: 0 }}>
+            {user?.role === 'staff'
+              ? (portalConfig?.staffPortalTitle || 'Staff & Student Maintenance Portal')
+              : 'Student Maintenance Portal'}
+          </h2>
+        </div>
+        <button
+          type="button"
+          onClick={() => {
+            setProfileForm({
+              name: user?.name || '',
+              email: user?.email || '',
+              department: user?.department || '',
+              phone: user?.phone || '',
+            });
+            setProfileSaveState('idle');
+            setProfileMessage('');
+            setEditingProfile((prev) => !prev);
+          }}
+          className="btn btn-secondary flex items-center gap-1"
+          style={{ fontSize: '0.85rem', padding: '0.45rem 0.9rem' }}
+        >
+          {editingProfile ? <X size={15} /> : <Edit2 size={15} />}
+          {editingProfile ? 'Close Profile' : 'Edit Profile'}
+        </button>
       </div>
-      <p className="page-subtitle">Welcome back, {user?.name}. Track your reported complaints and campus facility updates in real time.</p>
+      <p className="page-subtitle">
+        Welcome back, {user?.name}. {portalConfig?.staffPortalDescription || 'Track your reported complaints and campus facility updates in real time.'}
+        {portalConfig?.supportEmail ? ` (Support: ${portalConfig.supportEmail})` : ''}
+      </p>
+
+      {editingProfile && (
+        <div className="surface-card mb-4">
+          <div className="flex justify-between items-center mb-3">
+            <h3 style={{ margin: 0 }}>My Profile &amp; Contact Details</h3>
+            {profileSaveState === 'saving' && <span className="badge badge-info">Saving...</span>}
+            {profileSaveState === 'saved' && <span className="badge badge-success">Saved to MongoDB</span>}
+            {profileSaveState === 'error' && <span className="badge badge-danger">Save Failed</span>}
+          </div>
+          {profileMessage && (
+            <div className={`alert ${profileSaveState === 'error' ? 'alert-danger' : 'alert-success'} mb-3`}>
+              {profileMessage}
+            </div>
+          )}
+          <form
+            onSubmit={async (e) => {
+              e.preventDefault();
+              setProfileSaveState('saving');
+              setProfileMessage('');
+              try {
+                await updateProfile(profileForm);
+                setProfileSaveState('saved');
+                setProfileMessage('Profile saved to MongoDB.');
+              } catch (err) {
+                setProfileSaveState('error');
+                setProfileMessage(err.response?.data?.message || 'Failed to save profile');
+              }
+            }}
+            style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(200px, 1fr))', gap: '1rem', alignItems: 'end' }}
+          >
+            <div className="form-group" style={{ margin: 0 }}>
+              <label className="form-label">Full Name</label>
+              <input
+                type="text"
+                className="form-input"
+                value={profileForm.name}
+                onChange={(e) => setProfileForm({ ...profileForm, name: e.target.value })}
+                required
+              />
+            </div>
+            <div className="form-group" style={{ margin: 0 }}>
+              <label className="form-label">Email Address</label>
+              <input
+                type="email"
+                className="form-input"
+                value={profileForm.email}
+                onChange={(e) => setProfileForm({ ...profileForm, email: e.target.value })}
+                required
+              />
+            </div>
+            <div className="form-group" style={{ margin: 0 }}>
+              <label className="form-label">Department</label>
+              <input
+                type="text"
+                className="form-input"
+                placeholder="Enter department"
+                value={profileForm.department}
+                onChange={(e) => setProfileForm({ ...profileForm, department: e.target.value })}
+              />
+            </div>
+            <div className="form-group" style={{ margin: 0 }}>
+              <label className="form-label">Phone</label>
+              <input
+                type="text"
+                className="form-input"
+                placeholder="Enter contact number"
+                value={profileForm.phone}
+                onChange={(e) => setProfileForm({ ...profileForm, phone: e.target.value })}
+              />
+            </div>
+            <div>
+              <button type="submit" disabled={profileSaveState === 'saving'} className="btn btn-primary flex items-center gap-1">
+                <Save size={15} /> {profileSaveState === 'saving' ? 'Saving...' : 'Save Profile'}
+              </button>
+            </div>
+          </form>
+        </div>
+      )}
 
       {loading ? (
         <div style={{ textAlign: 'center', padding: '3rem', color: 'var(--color-text-muted)' }}>

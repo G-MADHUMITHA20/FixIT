@@ -1,15 +1,18 @@
 import { useState, useContext } from 'react';
-import { Link, useNavigate } from 'react-router-dom';
+import { useNavigate } from 'react-router-dom';
 import { AuthContext } from '../context/AuthContext';
-import { ShieldCheck, ArrowRight } from 'lucide-react';
+import { PortalContext } from '../context/PortalContext';
+import { ShieldCheck, ArrowRight, Eye, EyeOff } from 'lucide-react';
 
 const Login = () => {
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
+  const [showPassword, setShowPassword] = useState(false);
   const [error, setError] = useState('');
   const [loading, setLoading] = useState(false);
   
   const { login } = useContext(AuthContext);
+  const { portalConfig } = useContext(PortalContext);
   const navigate = useNavigate();
 
   const handleSubmit = async (e) => {
@@ -48,17 +51,17 @@ const Login = () => {
           <div style={{ position: 'relative', zIndex: 1 }}>
             <div style={{ display: 'flex', alignItems: 'center', gap: '0.75rem', marginBottom: '1.5rem' }}>
               <ShieldCheck size={48} color="#fff" />
-              <h1 style={{ margin: 0, fontSize: '2.5rem', color: '#fff', letterSpacing: '-0.025em' }}>FIXIT</h1>
+              <h1 style={{ margin: 0, fontSize: '2.5rem', color: '#fff', letterSpacing: '-0.025em' }}>{portalConfig?.portalName || 'FIXIT'}</h1>
             </div>
             
             <h2 style={{ fontSize: '1.5rem', fontWeight: 500, margin: '0 0 1rem 0', color: '#e2e8f0', lineHeight: 1.4 }}>
-              Campus Maintenance<br/>Management System
+              {portalConfig?.portalSubtitle || 'Campus Maintenance Management System'}
             </h2>
             
             <div style={{ width: '40px', height: '4px', backgroundColor: '#60a5fa', marginBottom: '1.5rem' }}></div>
             
             <p style={{ fontSize: '1.1rem', color: '#cbd5e1', margin: 0, fontWeight: 400 }}>
-              Report. Track. Resolve.
+              {portalConfig?.portalTagline || 'Report. Track. Resolve.'}
             </p>
           </div>
         </div>
@@ -77,29 +80,56 @@ const Login = () => {
             
             <form onSubmit={handleSubmit} style={{ display: 'flex', flexDirection: 'column', gap: '1.5rem' }}>
               <div className="form-group" style={{ margin: 0 }}>
-                <label className="form-label" htmlFor="email">Institutional Email</label>
+                <label className="form-label" htmlFor="email">Email Address</label>
                 <input
                   id="email"
                   type="email"
-                  placeholder="student@saveetha.edu"
+                  placeholder="Enter your email address"
                   value={email}
                   onChange={(e) => setEmail(e.target.value)}
                   required
+                  autoComplete="email"
                   className="form-input"
                 />
               </div>
               
               <div className="form-group" style={{ margin: 0 }}>
                 <label className="form-label" htmlFor="password">Password</label>
-                <input
-                  id="password"
-                  type="password"
-                  placeholder="Enter your password"
-                  value={password}
-                  onChange={(e) => setPassword(e.target.value)}
-                  required
-                  className="form-input"
-                />
+                <div style={{ position: 'relative' }}>
+                  <input
+                    id="password"
+                    type={showPassword ? 'text' : 'password'}
+                    placeholder="Enter your password"
+                    value={password}
+                    onChange={(e) => setPassword(e.target.value)}
+                    required
+                    autoComplete="current-password"
+                    className="form-input"
+                    style={{ paddingRight: '2.75rem' }}
+                  />
+                  <button
+                    type="button"
+                    onClick={() => setShowPassword((prev) => !prev)}
+                    aria-label={showPassword ? 'Hide password' : 'Show password'}
+                    title={showPassword ? 'Hide password' : 'Show password'}
+                    style={{
+                      position: 'absolute',
+                      right: '0.75rem',
+                      top: '50%',
+                      transform: 'translateY(-50%)',
+                      background: 'none',
+                      border: 'none',
+                      padding: '0.25rem',
+                      cursor: 'pointer',
+                      display: 'flex',
+                      alignItems: 'center',
+                      justifyContent: 'center',
+                      color: 'var(--color-text-secondary)',
+                    }}
+                  >
+                    {showPassword ? <EyeOff size={18} /> : <Eye size={18} />}
+                  </button>
+                </div>
               </div>
               
               <button type="submit" disabled={loading} className="btn btn-primary" style={{ width: '100%', padding: '0.75rem', marginTop: '0.5rem', display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
@@ -107,12 +137,6 @@ const Login = () => {
                 {!loading && <ArrowRight size={18} />}
               </button>
             </form>
-            
-            <div style={{ marginTop: '2rem', textAlign: 'center', paddingTop: '1.5rem', borderTop: '1px solid var(--color-border)' }}>
-              <p style={{ margin: 0, fontSize: '0.95rem', color: 'var(--color-text-secondary)' }}>
-                Don't have an account? <Link to="/register" style={{ fontWeight: 500 }}>Register here</Link>
-              </p>
-            </div>
           </div>
         </div>
       </div>

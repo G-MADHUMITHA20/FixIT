@@ -1,5 +1,6 @@
 import { useContext, useEffect, useState, useCallback } from 'react';
 import { AuthContext } from '../context/AuthContext';
+import { PortalContext } from '../context/PortalContext';
 import {
   Shield,
   AlertTriangle,
@@ -35,6 +36,7 @@ import {
 
 const AdminDashboard = () => {
   const { user } = useContext(AuthContext);
+  const { portalConfig } = useContext(PortalContext);
   const [stats, setStats] = useState(null);
   const [workers, setWorkers] = useState([]);
   const [unassignedIssues, setUnassignedIssues] = useState([]);
@@ -191,10 +193,10 @@ const AdminDashboard = () => {
         <div>
           <div className="flex items-center gap-2">
             <Shield size={28} color="var(--color-primary)" />
-            <h2 style={{ margin: 0 }}>FixIt Facility Administration</h2>
+            <h2 style={{ margin: 0 }}>{portalConfig?.adminPortalTitle || 'Admin Operations Center'}</h2>
           </div>
           <p className="page-subtitle" style={{ margin: '0.25rem 0 0 0' }}>
-            Workload-Balancing Auto-Assignment & Campus Telemetry Dashboard
+            {portalConfig?.adminPortalDescription || 'Workload-Balancing Auto-Assignment & Campus Telemetry Dashboard'}
           </p>
         </div>
         <div className="flex items-center gap-2" style={{ flexWrap: 'wrap' }}>
@@ -217,6 +219,13 @@ const AdminDashboard = () => {
             style={{ fontSize: '0.85rem', padding: '0.5rem 0.9rem' }}
           >
             <Users size={16} /> Manage Technicians
+          </Link>
+          <Link
+            to="/admin/settings"
+            className="btn btn-secondary flex items-center gap-2"
+            style={{ fontSize: '0.85rem', padding: '0.5rem 0.9rem' }}
+          >
+            <Wrench size={16} /> Portal &amp; Staff Settings
           </Link>
           <button
             onClick={fetchDashboardData}

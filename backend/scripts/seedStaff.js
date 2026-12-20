@@ -1,39 +1,69 @@
-require('dotenv').config();
-const dns = require('dns');
-dns.setServers(['8.8.8.8', '8.8.4.4']);
-const mongoose = require('mongoose');
+const { connectWithFallback } = require('../src/config/db');
 const User = require('../src/models/User');
+
+const STAFF_SEED = {
+  syncKey: 'seed_staff_primary',
+  name: 'Malar',
+  email: 'malar@gmail.com',
+  password: 'password123',
+  role: 'staff',
+  legacyEmails: ['staff@example.com'],
+};
 
 const seedStaff = async () => {
   try {
-    await mongoose.connect(process.env.MONGO_URI);
-    
-    // First, try to find an existing test staff account
-    let staff = await User.findOne({ email: 'staff@example.com' });
-    
-    if (staff) {
-      // Reset the password by deleting and recreating or just updating
-      await User.deleteOne({ email: 'staff@example.com' });
-      console.log('Deleted existing staff test account to reset it.');
+    const conn = await connectWithFallback();
+    if (!conn.connected) {
+      process.exit(1);
     }
-    
-    // Create new test staff account
-    staff = await User.create({
-      name: 'Test Staff',
-      email: 'staff@example.com',
-      password: 'password123',
-      role: 'staff'
+
+    const normalizedEmail = STAFF_SEED.email.toLowerCase().trim();
+    let staff = await User.findOne({
+      $or: [
+        { syncKey: STAFF_SEED.syncKey },
+        { email: normalizedEmail },
+        ...(STAFF_SEED.legacyEmails || []).map((e) => ({ email: e.toLowerCase() })),
+      ],
     });
-    
-    console.log('✅ Staff test account created/reset successfully.');
-    console.log(`Email: ${staff.email}`);
-    console.log(`Role: ${staff.role}`);
-    
-    process.exit();
+
+    if (staff) {
+      if (staff.lastEditedSource === 'ui') {
+        console.log('Staff record was edited via UI; skipping seed overwrite to preserve manual changes.');
+        return { status: 'skipped_conflict', user: staff };
+      }
+
+      staff.name = STAFF_SEED.name.trim();
+      staff.email = normalizedEmail;
+      staff.role = STAFF_SEED.role || 'staff';
+      staff.syncKey = STAFF_SEED.syncKey;
+      staff.lastEditedSource = 'seed';
+      await staff.save();
+
+      console.log('Staff account synchronized safely:', staff.email);
+      return { status: 'updated', user: staff };
+    }
+
+    staff = await User.create({
+      name: STAFF_SEED.name.trim(),
+      email: normalizedEmail,
+      password: STAFF_SEED.password,
+      role: STAFF_SEED.role || 'staff',
+      syncKey: STAFF_SEED.syncKey,
+      lastEditedSource: 'seed',
+    });
+
+    console.log('Staff account created successfully:', staff.email);
+    return { status: 'created', user: staff };
   } catch (error) {
-    console.error('❌ Error creating staff account:', error.message);
-    process.exit(1);
+    console.error('Error synchronizing staff account:', error.message);
+    throw error;
   }
 };
 
-seedStaff();
+if (require.main === module) {
+  seedStaff()
+    .then(() => process.exit(0))
+    .catch(() => process.exit(1));
+}
+
+module.exports = { STAFF_SEED, seedStaff };

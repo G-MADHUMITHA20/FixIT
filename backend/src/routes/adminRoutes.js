@@ -1,6 +1,8 @@
 const express = require('express');
 const {
   createStaff,
+  getStaffMembers,
+  updateStaffMember,
   createTechnician,
   getTechnicians,
   updateWorker,
@@ -8,7 +10,7 @@ const {
   toggleWorkerStatus,
   autoAssignAllComplaints,
   getAssignmentMetrics,
-  seedDemoWorkers,
+  syncDatabase,
 } = require('../controllers/adminController');
 const { protect, authorize } = require('../middleware/authMiddleware');
 
@@ -18,6 +20,9 @@ router.use(protect);
 router.use(authorize('admin'));
 
 router.post('/staff', createStaff);
+router.get('/staff', getStaffMembers);
+router.put('/staff/:id', updateStaffMember);
+router.post('/sync', syncDatabase);
 
 // Batch auto-assign endpoint for Admin Dashboard
 router.post('/auto-assign', autoAssignAllComplaints);
@@ -35,7 +40,6 @@ router.post('/workers', createTechnician);
 router.get('/workers', getTechnicians);
 router.put('/workers/:id', updateWorker);
 router.delete('/workers/:id', deleteWorker);
-router.post('/workers/seed-demo', seedDemoWorkers);
 
 // Telemetry & metrics
 router.get('/assignment-metrics', getAssignmentMetrics);

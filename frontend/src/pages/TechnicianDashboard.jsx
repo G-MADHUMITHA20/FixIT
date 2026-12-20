@@ -1,5 +1,6 @@
 import { useContext, useEffect, useState, useCallback } from 'react';
 import { AuthContext } from '../context/AuthContext';
+import { PortalContext } from '../context/PortalContext';
 import {
   ShieldCheck,
   AlertCircle,
@@ -22,6 +23,7 @@ import realtime from '../services/realtime';
 
 const TechnicianDashboard = () => {
   const { user } = useContext(AuthContext);
+  const { portalConfig } = useContext(PortalContext);
   const [issues, setIssues] = useState([]);
   const [loading, setLoading] = useState(true);
   const [actionLoading, setActionLoading] = useState({});
@@ -150,9 +152,9 @@ const TechnicianDashboard = () => {
         <div className="flex items-center gap-2">
           <ShieldCheck size={28} color="var(--color-primary)" />
           <div>
-            <h2 style={{ margin: 0 }}>Technician Work Order Portal</h2>
+            <h2 style={{ margin: 0 }}>{portalConfig?.technicianPortalTitle || 'Technician Task Dashboard'}</h2>
             <p className="page-subtitle" style={{ margin: 0 }}>
-              Welcome back, {user?.name}. Manage your assigned work orders and report resolution progress.
+              Welcome back, {user?.name}. {portalConfig?.technicianPortalDescription || 'Manage your assigned work orders and report resolution progress.'}
             </p>
           </div>
         </div>

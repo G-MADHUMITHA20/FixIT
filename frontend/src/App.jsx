@@ -1,13 +1,14 @@
 import { BrowserRouter as Router, Routes, Route, Navigate } from 'react-router-dom';
 import { AuthProvider } from './context/AuthContext';
 import { ThemeProvider } from './context/ThemeContext';
+import { PortalProvider } from './context/PortalContext';
 import ProtectedRoute from './components/ProtectedRoute';
 import Navbar from './components/Navbar';
 import Login from './pages/Login';
-import Register from './pages/Register';
 import StudentDashboard from './pages/StudentDashboard';
 import AdminDashboard from './pages/AdminDashboard';
 import ManageTechnicians from './pages/ManageTechnicians';
+import PortalSettings from './pages/PortalSettings';
 import TechnicianDashboard from './pages/TechnicianDashboard';
 import ReportIssue from './pages/ReportIssue';
 import MyIssues from './pages/MyIssues';
@@ -19,7 +20,8 @@ import './App.css';
 function App() {
   return (
     <ThemeProvider>
-      <AuthProvider>
+      <PortalProvider>
+        <AuthProvider>
         <Router>
           <div className="dashboard-layout">
             <div className="main-content">
@@ -27,7 +29,6 @@ function App() {
               <div className="dashboard-container">
                 <Routes>
                   <Route path="/login" element={<Login />} />
-                  <Route path="/register" element={<Register />} />
                   
                   <Route 
                     path="/student-dashboard" 
@@ -54,6 +55,14 @@ function App() {
                     } 
                   />
                   <Route 
+                    path="/admin/settings" 
+                    element={
+                      <ProtectedRoute allowedRoles={['admin']}>
+                        <PortalSettings />
+                      </ProtectedRoute>
+                    } 
+                  />
+                  <Route 
                     path="/technician-dashboard" 
                     element={
                       <ProtectedRoute allowedRoles={['technician']}>
@@ -73,7 +82,8 @@ function App() {
             </div>
           </div>
         </Router>
-      </AuthProvider>
+        </AuthProvider>
+      </PortalProvider>
     </ThemeProvider>
   );
 }
