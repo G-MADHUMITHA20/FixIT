@@ -8,6 +8,7 @@ const eventService = require('./eventService');
 
 const SEED_ADMIN_PATH = path.resolve(__dirname, '../../scripts/seedAdmin.js');
 const SEED_STAFF_PATH = path.resolve(__dirname, '../../scripts/seedStaff.js');
+const SEED_TECHNICIANS_PATH = path.resolve(__dirname, '../../scripts/seedTechnicians.js');
 const PORTAL_DEFAULTS_PATH = path.resolve(__dirname, '../config/portalDefaults.js');
 
 function computeFileHash(filePath) {
@@ -128,6 +129,184 @@ async function syncPortalDefaults({ force = false } = {}) {
   return { key, status: 'updated', message: msg };
 }
 
+/**
+ * Export all technicians from MongoDB (source of truth) to backend/scripts/seedTechnicians.js
+ * so that all edited fields (workerId, name, email, phone, specialization, designation,
+ * experienceYears, department, availabilityStatus, maxAssignments, isActive) stay synchronized.
+ */
+async function exportTechniciansToSeedFile() {
+  const technicians = await User.find({ role: 'technician' })
+    .select('-password')
+    .sort({ technicianId: 1, name: 1 })
+    .lean();
+
+  const formatted = technicians.map((t) => {
+    const idVal = t.technicianId || t.workerId || `TECH-${t._id.toString().slice(-4).toUpperCase()}`;
+    return {
+      workerId: idVal,
+      technicianId: idVal,
+      name: t.name || '',
+      email: t.email || '',
+      role: 'technician',
+      specialization: t.specialization || 'General Maintenance',
+      designation: t.designation || 'Facilities Technician',
+      experienceYears: t.experienceYears !== undefined ? t.experienceYears : 2,
+      department: t.department || 'Campus Facilities',
+      availabilityStatus: t.availabilityStatus || 'Available',
+      isAvailable: t.isAvailable !== undefined ? Boolean(t.isAvailable) : (t.availabilityStatus || 'Available') === 'Available',
+      activeAssignmentsCount: t.activeAssignmentsCount || 0,
+      completedAssignmentsCount: t.completedAssignmentsCount || 0,
+      maxAssignments: t.maxAssignments || 4,
+      phone: t.phone || '',
+      isActive: t.isActive !== undefined ? Boolean(t.isActive) : true,
+    };
+  });
+
+  const fileContent = `// FixIt Campus Technicians Configuration (Synchronized with MongoDB)
+const { connectWithFallback } = require('../src/config/db');
+const User = require('../src/models/User');
+
+const CAMPUS_TECHNICIANS_32 = ${JSON.stringify(formatted, null, 2)};
+
+const seedTechnicians = async () => {
+  try {
+    const conn = await connectWithFallback();
+    if (!conn.connected) {
+      throw new Error('Unable to connect to MongoDB');
+    }
+
+    let createdCount = 0;
+    let skippedCount = 0;
+
+    for (const worker of CAMPUS_TECHNICIANS_32) {
+      const existing = await User.findOne({
+        $or: [
+          { email: worker.email.toLowerCase().trim() },
+          { technicianId: worker.technicianId },
+          { workerId: worker.workerId },
+        ],
+      });
+
+      if (!existing) {
+        await User.create({
+          ...worker,
+          email: worker.email.toLowerCase().trim(),
+          password: 'Password@123',
+          lastEditedSource: 'seed',
+        });
+        createdCount++;
+      } else {
+        skippedCount++;
+      }
+    }
+
+    return { createdCount, skippedCount, total: CAMPUS_TECHNICIANS_32.length };
+  } catch (error) {
+    console.error('Error seeding technicians:', error);
+    throw error;
+  }
+};
+
+if (require.main === module) {
+  seedTechnicians()
+    .then(() => process.exit(0))
+    .catch(() => process.exit(1));
+}
+
+module.exports = { seedTechnicians, CAMPUS_TECHNICIANS_32 };
+`;
+
+  fs.writeFileSync(SEED_TECHNICIANS_PATH, fileContent, 'utf8');
+  const newHash = computeFileHash(SEED_TECHNICIANS_PATH);
+  await upsertSyncState(
+    'seed_technicians',
+    SEED_TECHNICIANS_PATH,
+    newHash,
+    'updated',
+    `Exported ${formatted.length} technicians from MongoDB`
+  );
+  return { count: formatted.length, fileHash: newHash };
+}
+
+async function syncSeedTechnicians({ force = false } = {}) {
+  const key = 'seed_technicians';
+  if (!fs.existsSync(SEED_TECHNICIANS_PATH)) {
+    return { key, status: 'unchanged', message: 'seedTechnicians.js not found' };
+  }
+
+  const fileHash = computeFileHash(SEED_TECHNICIANS_PATH);
+  const prevState = await SyncState.findOne({ key });
+
+  if (!force && prevState && prevState.fileHash === fileHash) {
+    return { key, status: 'unchanged', message: 'File hash unchanged' };
+  }
+
+  const { CAMPUS_TECHNICIANS_32 } = loadFreshModule(SEED_TECHNICIANS_PATH);
+  if (!Array.isArray(CAMPUS_TECHNICIANS_32)) {
+    return { key, status: 'unchanged', message: 'No technician array exported' };
+  }
+
+  let updated = 0;
+  let created = 0;
+  let skippedConflicts = 0;
+
+  for (const tech of CAMPUS_TECHNICIANS_32) {
+    const idVal = (tech.technicianId || tech.workerId || '').trim();
+    const emailVal = (tech.email || '').toLowerCase().trim();
+    if (!emailVal) continue;
+
+    const existing = await User.findOne({
+      $or: [
+        ...(idVal ? [{ technicianId: idVal }, { workerId: idVal }] : []),
+        { email: emailVal },
+      ],
+    });
+
+    if (!existing) {
+      await User.create({
+        ...tech,
+        technicianId: idVal,
+        workerId: idVal,
+        email: emailVal,
+        password: tech.password || 'Password@123',
+        role: 'technician',
+        lastEditedSource: 'seed',
+      });
+      created++;
+    } else if (existing.lastEditedSource === 'ui' && !force) {
+      skippedConflicts++;
+    } else {
+      existing.name = (tech.name || existing.name).trim();
+      existing.email = emailVal;
+      if (idVal) {
+        existing.technicianId = idVal;
+        existing.workerId = idVal;
+      }
+      if (tech.specialization !== undefined) existing.specialization = tech.specialization;
+      if (tech.designation !== undefined) existing.designation = tech.designation;
+      if (tech.experienceYears !== undefined) existing.experienceYears = Number(tech.experienceYears) || 0;
+      if (tech.department !== undefined) existing.department = tech.department;
+      if (tech.availabilityStatus !== undefined) {
+        existing.availabilityStatus = tech.availabilityStatus;
+        existing.isAvailable = tech.availabilityStatus === 'Available';
+      }
+      if (tech.maxAssignments !== undefined) existing.maxAssignments = Number(tech.maxAssignments) || 4;
+      if (tech.phone !== undefined) existing.phone = tech.phone;
+      if (tech.isActive !== undefined) existing.isActive = Boolean(tech.isActive);
+      existing.lastEditedSource = 'seed';
+      await existing.save();
+      updated++;
+    }
+  }
+
+  const msg = `Synced technicians from seed (created: ${created}, updated: ${updated}, conflicts skipped: ${skippedConflicts})`;
+  await upsertSyncState(key, SEED_TECHNICIANS_PATH, fileHash, updated + created > 0 ? 'updated' : 'skipped_conflict', msg);
+  if (updated + created > 0) {
+    eventService.broadcast('worker_updated', { source: 'seed' });
+  }
+  return { key, status: updated + created > 0 ? 'updated' : 'skipped_conflict', message: msg };
+}
+
 async function syncAll({ force = false, reason = 'manual' } = {}) {
   const results = [];
 
@@ -152,6 +331,7 @@ async function syncAll({ force = false, reason = 'manual' } = {}) {
   );
 
   results.push(await syncPortalDefaults({ force }));
+  results.push(await syncSeedTechnicians({ force }));
 
   const changed = results.filter((r) => r.status === 'created' || r.status === 'updated');
   if (changed.length > 0) {
@@ -170,7 +350,7 @@ function startSeedWatcher() {
   }
   watchersStarted = true;
 
-  const watchedFiles = [SEED_ADMIN_PATH, SEED_STAFF_PATH, PORTAL_DEFAULTS_PATH];
+  const watchedFiles = [SEED_ADMIN_PATH, SEED_STAFF_PATH, SEED_TECHNICIANS_PATH, PORTAL_DEFAULTS_PATH];
   let debounceTimer = null;
 
   for (const filePath of watchedFiles) {
@@ -197,5 +377,7 @@ function startSeedWatcher() {
 module.exports = {
   syncAll,
   syncPortalDefaults,
+  exportTechniciansToSeedFile,
+  syncSeedTechnicians,
   startSeedWatcher,
 };

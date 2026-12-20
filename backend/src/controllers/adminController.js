@@ -2,7 +2,7 @@ const User = require('../models/User');
 const MaintenanceIssue = require('../models/MaintenanceIssue');
 const eventService = require('../services/eventService');
 const { assignBestWorker } = require('../services/assignmentService');
-const { syncAll } = require('../services/syncService');
+const { syncAll, exportTechniciansToSeedFile } = require('../services/syncService');
 
 // @desc    Create staff account
 // @route   POST /api/admin/staff
@@ -121,8 +121,15 @@ exports.createTechnician = async (req, res) => {
       availabilityStatus,
       isAvailable: isAvail,
       isActive: true,
+      lastEditedSource: 'ui',
       phone: phone.trim(),
     });
+
+    try {
+      await exportTechniciansToSeedFile();
+    } catch (syncErr) {
+      console.warn('[SyncService] Failed to export technicians after create:', syncErr.message);
+    }
 
     eventService.broadcast('worker_created', {
       id: user._id,
@@ -287,6 +294,12 @@ exports.updateWorker = async (req, res) => {
 
     await worker.save();
 
+    try {
+      await exportTechniciansToSeedFile();
+    } catch (syncErr) {
+      console.warn('[SyncService] Failed to export technicians after update:', syncErr.message);
+    }
+
     eventService.broadcast('worker_updated', {
       id: worker._id,
       technicianId: worker.technicianId,
@@ -330,6 +343,12 @@ exports.toggleWorkerStatus = async (req, res) => {
     }
 
     await worker.save();
+
+    try {
+      await exportTechniciansToSeedFile();
+    } catch (syncErr) {
+      console.warn('[SyncService] Failed to export technicians after update:', syncErr.message);
+    }
 
     eventService.broadcast('worker_updated', {
       id: worker._id,
@@ -375,6 +394,12 @@ exports.deleteWorker = async (req, res) => {
     }
 
     await User.findByIdAndDelete(id);
+
+    try {
+      await exportTechniciansToSeedFile();
+    } catch (syncErr) {
+      console.warn('[SyncService] Failed to export technicians after delete:', syncErr.message);
+    }
 
     eventService.broadcast('worker_updated', {
       id,
