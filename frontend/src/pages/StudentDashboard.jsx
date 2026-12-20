@@ -41,28 +41,24 @@ const StudentDashboard = () => {
 
   const fetchStats = useCallback(async () => {
     try {
-      const [publicRes, myRes] = await Promise.all([
-        api.get('/issues'),
+      const [statsRes, myRes] = await Promise.all([
+        api.get('/issues/stats'),
         api.get('/issues?my=true'),
       ]);
 
-      const publicIssues = publicRes.data.data || [];
       const issues = myRes.data.data || [];
       setMyIssues(issues);
 
-      setStats({
-        myActive: issues.filter((i) => i.status !== 'Work Done' && i.status !== 'Resolved' && i.status !== 'Closed').length,
-        myResolved: issues.filter((i) => i.status === 'Work Done' || i.status === 'Resolved' || i.status === 'Closed').length,
-        supported: publicIssues.filter((i) => i.supportedBy && i.supportedBy.includes(user.id)).length,
-        campusActive: publicIssues.filter((i) => i.status !== 'Work Done' && i.status !== 'Resolved' && i.status !== 'Closed').length,
-        campusTotal: publicIssues.length,
-      });
+      const backendMyStats = statsRes.data?.data?.myStats;
+      if (backendMyStats) {
+        setStats(backendMyStats);
+      }
     } catch (err) {
       console.error('Failed to load dashboard data:', err);
     } finally {
       setLoading(false);
     }
-  }, [user.id]);
+  }, []);
 
   useEffect(() => {
     fetchStats();

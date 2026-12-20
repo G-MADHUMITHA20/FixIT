@@ -7,6 +7,7 @@ const { findDuplicate } = duplicateDetection;
 const { evaluateSLA, evaluateSingleSLA } = require('../utils/slaService');
 const { classifyComplaint } = require('../services/aiService');
 const { assignBestWorker, releaseWorkerAssignment } = require('../services/assignmentService');
+const { getComplaintStats } = require('../services/complaintStatsService');
 const eventService = require('../services/eventService');
 
 // @desc    Create new issue with Gemma 4 intelligence & automatic worker assignment
@@ -815,125 +816,13 @@ exports.checkDuplicate = async (req, res) => {
 // @access  Private
 exports.getStats = async (req, res) => {
   try {
-    const issues = await MaintenanceIssue.find();
-
-    const total = issues.length;
-    const isCompleted = (s) => ['Work Done', 'Resolved', 'Closed'].includes(s);
-    const pending = issues.filter((i) => ['Pending', 'Pending Assignment', 'Submitted', 'Reopened'].includes(i.status)).length;
-    const assigned = issues.filter((i) => i.status === 'Assigned').length;
-    const inProgress = issues.filter((i) => i.status === 'In Progress').length;
-    const workDone = issues.filter((i) => isCompleted(i.status)).length;
-    const assignedCount = issues.filter((i) => Boolean(i.assignedTechnician)).length;
-    const unassignedCount = issues.filter((i) => !i.assignedTechnician).length;
-    const critical = issues.filter((i) => i.priority === 'Critical').length;
-    const resolutionPercentage = total === 0 ? 0 : Math.round((workDone / total) * 100);
-
-    const issuesByCategory = issues.reduce((acc, curr) => {
-      acc[curr.category] = (acc[curr.category] || 0) + 1;
-      return acc;
-    }, {});
-
-    const issuesByPriority = issues.reduce((acc, curr) => {
-      acc[curr.priority] = (acc[curr.priority] || 0) + 1;
-      return acc;
-    }, {});
-
-    const issuesByStatus = {
-      Pending: pending,
-      Assigned: assigned,
-      'In Progress': inProgress,
-      'Work Done': workDone,
-    };
-
-    const issuesByLocation = issues.reduce((acc, curr) => {
-      acc[curr.location] = (acc[curr.location] || 0) + 1;
-      return acc;
-    }, {});
-
-    const mostAffectedLocations = Object.entries(issuesByLocation)
-      .sort((a, b) => b[1] - a[1])
-      .slice(0, 5)
-      .map(([name, count]) => ({ name, count }));
-
-    const mostReportedCategories = Object.entries(issuesByCategory)
-      .sort((a, b) => b[1] - a[1])
-      .slice(0, 5)
-      .map(([name, count]) => ({ name, count }));
-
-    // Active SLA breaches
-    const now = new Date();
-    const activeBreaches = issues
-      .filter((i) => i.status !== 'Work Done' && i.status !== 'Resolved' && i.isEscalated)
-      .map((i) => {
-        const breachHours = i.slaDeadline
-          ? Math.round((now - new Date(i.slaDeadline)) / (1000 * 60 * 60))
-          : 0;
-        return {
-          _id: i._id,
-          title: i.title,
-          category: i.category,
-          location: i.location,
-          priority: i.priority,
-          breachHours,
-          reporterType: i.reporterType,
-        };
-      });
-
-    const criticalUnresolved = issues
-      .filter((i) => i.status !== 'Work Done' && i.status !== 'Resolved' && i.priority === 'Critical')
-      .map((i) => ({
-        _id: i._id,
-        title: i.title,
-        location: i.location,
-        reporterType: i.reporterType,
-        isSafetyHazard: i.isSafetyHazard,
-        safetyHazardReason: i.safetyHazardReason,
-      }));
-
-    const unassignedIssues = issues
-      .filter((i) => !i.assignedTechnician)
-      .map((i) => ({
-        _id: i._id,
-        title: i.title,
-        category: i.category,
-        location: i.location,
-        priority: i.priority,
-        reportedAt: i.reportedAt,
-        assignmentStatus: i.assignmentStatus,
-      }));
-
-    const studentReports = issues.filter((i) => i.reporterType === 'student').length;
-    const staffReports = issues.filter((i) => i.reporterType === 'staff').length;
-
+    const data = await getComplaintStats({
+      id: req.user?.id || req.user?._id,
+      role: req.user?.role,
+    });
     res.status(200).json({
       success: true,
-      data: {
-        total,
-        totalIssues: total,
-        pending,
-        assigned,
-        assignedCount,
-        unassignedCount,
-        inProgress,
-        activeIssues: inProgress,
-        resolved: workDone,
-        resolvedIssues: workDone,
-        workDone,
-        critical,
-        resolutionPercentage,
-        issuesByCategory: Object.entries(issuesByCategory).map(([name, value]) => ({ name, value })),
-        issuesByPriority: Object.entries(issuesByPriority).map(([name, value]) => ({ name, value })),
-        issuesByStatus: Object.entries(issuesByStatus).map(([name, value]) => ({ name, value })),
-        reportsByUserType: {
-          student: studentReports,
-          staff: staffReports,
-        },
-        mostAffectedLocations,
-        mostReportedCategories,
-        activeBreaches,
-        criticalUnresolved,
-        unassignedIssues,
-      },
+      data,
     });
   } catch (error) {
     res.status(500).json({ success: false, message: error.message });

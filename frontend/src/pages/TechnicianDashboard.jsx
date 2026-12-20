@@ -25,6 +25,7 @@ const TechnicianDashboard = () => {
   const { user } = useContext(AuthContext);
   const { portalConfig } = useContext(PortalContext);
   const [issues, setIssues] = useState([]);
+  const [techStats, setTechStats] = useState(null);
   const [loading, setLoading] = useState(true);
   const [actionLoading, setActionLoading] = useState({});
   const [statusFilter, setStatusFilter] = useState('active'); // 'active', 'all', 'in-progress', 'completed'
@@ -35,8 +36,12 @@ const TechnicianDashboard = () => {
 
   const fetchIssues = useCallback(async () => {
     try {
-      const res = await api.get('/issues');
-      setIssues(res.data.data || []);
+      const [issuesRes, statsRes] = await Promise.all([
+        api.get('/issues'),
+        api.get('/issues/stats'),
+      ]);
+      setIssues(issuesRes.data.data || []);
+      setTechStats(statsRes.data?.data?.myStats || null);
     } catch (err) {
       console.error('Failed to load technician tasks:', err);
     } finally {
@@ -133,9 +138,9 @@ const TechnicianDashboard = () => {
     }
   };
 
-  const assignedCount = issues.filter((i) => i.status === 'Assigned' || i.status === 'Pending' || i.status === 'Pending Assignment').length;
-  const inProgressCount = issues.filter((i) => i.status === 'In Progress').length;
-  const completedCount = issues.filter((i) => i.status === 'Work Done' || i.status === 'Resolved' || i.status === 'Closed').length;
+  const assignedCount = techStats ? techStats.assigned : issues.filter((i) => i.status === 'Assigned' || i.status === 'Pending' || i.status === 'Pending Assignment').length;
+  const inProgressCount = techStats ? techStats.inProgress : issues.filter((i) => i.status === 'In Progress').length;
+  const resolvedCount = techStats ? techStats.resolved : issues.filter((i) => i.status === 'Work Done' || i.status === 'Resolved' || i.status === 'Closed').length;
 
   const filteredIssues = issues.filter((issue) => {
     if (statusFilter === 'active') {
@@ -296,11 +301,11 @@ const TechnicianDashboard = () => {
             >
               <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: '0.75rem' }}>
                 <h3 style={{ margin: 0, fontSize: '0.95rem', color: 'var(--color-text-secondary)', fontWeight: 500 }}>
-                  Completed History
+                  Resolved
                 </h3>
                 <CheckCircle size={20} color="var(--color-success)" />
               </div>
-              <p style={{ margin: 0, fontSize: '2.25rem', fontWeight: 700, color: 'var(--color-text-primary)' }}>{completedCount}</p>
+              <p style={{ margin: 0, fontSize: '2.25rem', fontWeight: 700, color: 'var(--color-text-primary)' }}>{resolvedCount}</p>
             </div>
           </div>
 
@@ -329,7 +334,7 @@ const TechnicianDashboard = () => {
                 style={{ fontSize: '0.85rem', padding: '0.35rem 0.8rem' }}
                 onClick={() => setStatusFilter('completed')}
               >
-                Completed ({completedCount})
+                Resolved ({resolvedCount})
               </button>
               <button
                 className={`btn ${statusFilter === 'all' ? 'btn-primary' : 'btn-secondary'}`}

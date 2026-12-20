@@ -278,10 +278,10 @@ const AdminDashboard = () => {
 
         <div className="surface-card" style={{ borderTop: '4px solid var(--color-success)' }}>
           <h3 style={{ margin: 0, fontSize: '0.85rem', color: 'var(--color-text-secondary)', textTransform: 'uppercase' }}>
-            Completed / Resolved
+            Resolved
           </h3>
           <p style={{ margin: '0.5rem 0 0 0', fontSize: '2rem', fontWeight: 700, color: 'var(--color-success)' }}>
-            {stats.workDone ?? 0}
+            {stats.resolved ?? 0}
           </p>
         </div>
 
@@ -290,7 +290,10 @@ const AdminDashboard = () => {
             Available Technicians
           </h3>
           <p style={{ margin: '0.5rem 0 0 0', fontSize: '2rem', fontWeight: 700, color: 'var(--color-primary)' }}>
-            {activeTechnicians.length} <span style={{ fontSize: '1rem', fontWeight: 400, color: 'var(--color-text-muted)' }}>/ {workers.length}</span>
+            {stats.availableTechnicians ?? activeTechnicians.length}{' '}
+            <span style={{ fontSize: '1rem', fontWeight: 400, color: 'var(--color-text-muted)' }}>
+              / {stats.totalTechnicians ?? workers.length}
+            </span>
           </p>
         </div>
       </div>
