@@ -389,11 +389,15 @@ const AdminDashboard = () => {
                           onChange={(e) => setSelectedTechs({ ...selectedTechs, [issue._id]: e.target.value })}
                         >
                           <option value="">Select Technician...</option>
-                          {eligibleReassign.map((w) => (
-                            <option key={w._id} value={w._id}>
-                              {w.name} {w.technicianId ? `(${w.technicianId})` : ''} - {w.specialization} ({w.activeAssignmentsCount}/{w.maxAssignments || 4})
-                            </option>
-                          ))}
+                          {eligibleReassign.length === 0 ? (
+                            <option value="" disabled>No eligible technicians available.</option>
+                          ) : (
+                            eligibleReassign.map((w) => (
+                              <option key={w._id} value={w._id}>
+                                {w.name} {w.technicianId ? `(${w.technicianId})` : ''} - {w.specialization} ({w.activeAssignmentsCount}/{w.maxAssignments || 4})
+                              </option>
+                            ))
+                          )}
                         </select>
                         <button
                           onClick={() => handleManualAssign(issue._id)}

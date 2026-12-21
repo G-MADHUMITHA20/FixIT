@@ -352,7 +352,6 @@ async function syncAll({ force = false, reason = 'manual' } = {}) {
   }
 
   results.push(await syncPortalDefaults({ force }));
-  results.push(await syncSeedTechnicians({ force }));
 
   const changed = results.filter((r) => r.status === 'created' || r.status === 'updated');
   if (changed.length > 0) {
@@ -371,7 +370,7 @@ function startSeedWatcher() {
   }
   watchersStarted = true;
 
-  const watchedFiles = [SEED_ADMIN_PATH, SEED_STAFF_PATH, SEED_TECHNICIANS_PATH, PORTAL_DEFAULTS_PATH];
+  const watchedFiles = [SEED_ADMIN_PATH, SEED_STAFF_PATH, PORTAL_DEFAULTS_PATH];
   let debounceTimer = null;
 
   for (const filePath of watchedFiles) {

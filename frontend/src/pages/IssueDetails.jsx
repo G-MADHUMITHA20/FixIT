@@ -424,19 +424,23 @@ const IssueDetails = () => {
                     onChange={(e) => setSelectedTechnician(e.target.value)}
                   >
                     <option value="">Reassign Technician ▼</option>
-                    {technicians
-                      .filter(
+                    {(() => {
+                      const eligible = technicians.filter(
                         (t) =>
                           t.isActive &&
                           t.availabilityStatus === 'Available' &&
                           (t.activeAssignmentsCount || 0) < (t.maxAssignments || 4) &&
                           t._id !== issue.assignedTechnician?._id
-                      )
-                      .map((t) => (
+                      );
+                      if (eligible.length === 0) {
+                        return <option value="" disabled>No eligible technicians available.</option>;
+                      }
+                      return eligible.map((t) => (
                         <option key={t._id} value={t._id}>
                           {t.name} {t.technicianId ? `(${t.technicianId})` : ''} - {t.specialization} ({t.activeAssignmentsCount}/{t.maxAssignments})
                         </option>
-                      ))}
+                      ));
+                    })()}
                   </select>
                   <button onClick={handleManualAssign} disabled={assigning || !selectedTechnician} className="btn btn-primary" style={{ padding: '0.4rem 0.8rem', fontSize: '0.85rem' }}>
                     {assigning ? 'Reassigning...' : 'Reassign Technician'}
