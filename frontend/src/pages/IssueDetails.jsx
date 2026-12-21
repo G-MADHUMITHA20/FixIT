@@ -541,7 +541,7 @@ const IssueDetails = () => {
 
                     {upd.note && (
                       <div style={{ background: 'var(--color-background)', padding: '0.6rem 0.8rem', borderRadius: 'var(--radius-sm)', fontSize: '0.9rem', color: 'var(--color-text-primary)' }}>
-                        {upd.note}
+                        {upd.note.replace(/,\s*Active Load:\s*\d+(?:\s*\/\s*\d+)?/gi, '')}
                       </div>
                     )}
                   </div>
