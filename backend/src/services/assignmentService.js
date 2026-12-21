@@ -1,5 +1,5 @@
 const User = require('../models/User');
-const Notification = require('../models/Notification');
+const { createUniqueNotification } = require('./notificationService');
 const IssueUpdate = require('../models/IssueUpdate');
 const eventService = require('./eventService');
 
@@ -308,7 +308,7 @@ async function assignBestWorker(issue, assignedById = null) {
       // Notify all admins about the assignment failure
       const admins = await User.find({ role: 'admin' });
       for (const admin of admins) {
-        await Notification.create({
+        await createUniqueNotification({
           recipient: admin._id,
           type: 'assignment_failure',
           title: 'Worker Assignment Required',
@@ -382,7 +382,7 @@ async function assignBestWorker(issue, assignedById = null) {
         });
 
         // Notify assigned worker immediately
-        const notification = await Notification.create({
+        const notification = await createUniqueNotification({
           recipient: updatedWorker._id,
           type: 'issue_assigned',
           title: 'New Maintenance Task Assigned',

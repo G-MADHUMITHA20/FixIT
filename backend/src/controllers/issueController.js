@@ -16,6 +16,7 @@ const { evaluateSLA, evaluateSingleSLA } = require('../utils/slaService');
 const { classifyComplaint } = require('../services/aiService');
 const { assignBestWorker, releaseWorkerAssignment } = require('../services/assignmentService');
 const { getComplaintStats } = require('../services/complaintStatsService');
+const { createUniqueNotification } = require('../services/notificationService');
 const eventService = require('../services/eventService');
 
 // @desc    Create new issue with Gemma 4 intelligence & automatic worker assignment
@@ -45,8 +46,8 @@ exports.createIssue = async (req, res) => {
       req.body.safetyHazardReason = aiResult.danger_reason;
       req.body.isEscalated = true;
       req.body.escalatedAt = new Date();
-    } else if (!req.body.priority || req.user.role === 'student' || req.user.role === 'staff') {
-      // Map AI urgency to FixIt priority levels
+    } else if (!req.body.priority) {
+      // Map AI urgency to FixIt priority levels only if user didn't specify priority
       const urgencyMap = {
         low: 'Low',
         normal: 'Medium',
@@ -193,15 +194,15 @@ exports.createIssue = async (req, res) => {
       note: `Complaint submitted by ${req.user.name} (${issue.category}).`,
     });
 
-    // 4. If Safety Hazard, immediately alert admins
+    // 4. Notify admins (critical safety alert or standard new complaint notice)
+    const admins = await User.find({ role: 'admin' }).select('_id');
     if (issue.isSafetyHazard) {
-      const admins = await User.find({ role: 'admin' });
       for (const admin of admins) {
-        await Notification.create({
+        await createUniqueNotification({
           recipient: admin._id,
           type: 'safety_alert',
-          title: '🚨 CRITICAL SAFETY ESCALATION',
-          message: `Hazardous complaint detected at ${issue.location}: "${issue.title}". ${issue.safetyHazardReason}`,
+          title: 'Critical Safety Escalation',
+          message: `Hazardous complaint at ${issue.location}: "${issue.title}". ${issue.safetyHazardReason}`,
           issue: issue._id,
         });
       }
@@ -211,6 +212,16 @@ exports.createIssue = async (req, res) => {
         location: issue.location,
         reason: issue.safetyHazardReason,
       });
+    } else {
+      for (const admin of admins) {
+        await createUniqueNotification({
+          recipient: admin._id,
+          type: 'new_complaint',
+          title: 'New Complaint Submitted',
+          message: `Ticket #${issue._id.toString().slice(-6)}: "${issue.title}" (${issue.priority} Priority) at ${issue.location}.`,
+          issue: issue._id,
+        });
+      }
     }
 
     // 5. Run Automatic Worker Assignment Algorithm (non-fatal if no worker is available)
@@ -469,13 +480,18 @@ exports.startWork = async (req, res) => {
       note,
     });
 
-    // Notify the reporter
-    if (issue.reportedBy) {
-      await Notification.create({
-        recipient: issue.reportedBy,
+    // Notify the original reporter and supporting users
+    const supporterIds = await SupportingReport.find({ masterIssue: issue._id }).distinct('user');
+    const recipientIds = new Set([
+      ...(issue.reportedBy ? [issue.reportedBy.toString()] : []),
+      ...supporterIds.map((id) => id.toString()),
+    ]);
+    for (const rid of recipientIds) {
+      await createUniqueNotification({
+        recipient: rid,
         type: 'work_started',
-        title: 'Work Started on Your Request',
-        message: `Technician ${req.user.name} has begun working on ticket #${issue._id.toString().slice(-6)}: "${issue.title}".`,
+        title: 'Work Started',
+        message: `Technician ${req.user.name} has started work on ticket #${issue._id.toString().slice(-6)}: "${issue.title}".`,
         issue: issue._id,
       });
     }
@@ -542,13 +558,28 @@ exports.completeWork = async (req, res) => {
       note: completionNote,
     });
 
-    // Notify original reporter
-    if (issue.reportedBy) {
-      await Notification.create({
-        recipient: issue.reportedBy,
+    // Notify original reporter, supporting users, and admins
+    const supporterIds = await SupportingReport.find({ masterIssue: issue._id }).distinct('user');
+    const admins = await User.find({ role: 'admin' }).select('_id');
+    const reporterRecipients = new Set([
+      ...(issue.reportedBy ? [issue.reportedBy.toString()] : []),
+      ...supporterIds.map((id) => id.toString()),
+    ]);
+    for (const rid of reporterRecipients) {
+      await createUniqueNotification({
+        recipient: rid,
         type: 'work_completed',
-        title: 'Maintenance Work Completed',
-        message: `Your maintenance ticket #${issue._id.toString().slice(-6)}: "${issue.title}" has been marked as Work Done by ${req.user.name}.`,
+        title: 'Maintenance Work Resolved',
+        message: `Ticket #${issue._id.toString().slice(-6)}: "${issue.title}" has been marked as Work Done by ${req.user.name}.`,
+        issue: issue._id,
+      });
+    }
+    for (const admin of admins) {
+      await createUniqueNotification({
+        recipient: admin._id,
+        type: 'work_completed',
+        title: 'Technician Completed Task',
+        message: `Ticket #${issue._id.toString().slice(-6)}: "${issue.title}" was completed by ${req.user.name}.`,
         issue: issue._id,
       });
     }
@@ -839,13 +870,22 @@ exports.assignTechnician = async (req, res) => {
       note: updateNote,
     });
 
-    await Notification.create({
+    await createUniqueNotification({
       recipient: technicianId,
       type: 'issue_assigned',
       title: 'Maintenance Issue Assigned',
       message: `Ticket #${issue._id.toString().slice(-6)}: "${issue.title}" at ${issue.location} has been assigned to you.`,
       issue: issue._id,
     });
+    if (previousTechnician) {
+      await createUniqueNotification({
+        recipient: previousTechnician,
+        type: 'issue_reassigned',
+        title: 'Task Reassigned',
+        message: `Ticket #${issue._id.toString().slice(-6)}: "${issue.title}" has been reassigned to another technician.`,
+        issue: issue._id,
+      });
+    }
 
     eventService.broadcast('issue_assigned', {
       issueId: issue._id,
@@ -885,7 +925,12 @@ exports.deleteIssue = async (req, res) => {
       await releaseWorkerAssignment(issue.assignedTechnician);
     }
 
-    await issue.deleteOne();
+    await Promise.all([
+      SupportingReport.deleteMany({ masterIssue: issue._id }),
+      Notification.deleteMany({ issue: issue._id }),
+      IssueUpdate.deleteMany({ issueId: issue._id }),
+      issue.deleteOne(),
+    ]);
 
     eventService.broadcast('issue_deleted', { issueId: req.params.id });
 

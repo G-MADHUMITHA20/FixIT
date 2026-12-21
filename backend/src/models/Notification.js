@@ -10,7 +10,9 @@ const notificationSchema = new mongoose.Schema(
     type: {
       type: String,
       enum: [
+        'new_complaint',
         'issue_assigned',
+        'issue_reassigned',
         'status_update',
         'system',
         'assignment_failure',
