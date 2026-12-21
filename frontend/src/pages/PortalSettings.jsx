@@ -71,7 +71,7 @@ const PortalSettings = () => {
     try {
       await savePortalConfig(form);
       setSaveState('saved');
-      setSaveMessage('All portal settings saved to MongoDB.');
+      setSaveMessage('Changes saved successfully.');
     } catch (err) {
       setSaveState('error');
       setSaveMessage(err.response?.data?.message || 'Failed to save portal settings');
@@ -99,7 +99,7 @@ const PortalSettings = () => {
     try {
       await api.put(`/admin/staff/${editingStaff._id}`, staffForm);
       setStaffSaveState('saved');
-      setStaffMessage(`Saved ${staffForm.name} to MongoDB.`);
+      setStaffMessage(`Updated ${staffForm.name} successfully.`);
       setEditingStaff(null);
       fetchStaff();
     } catch (err) {
@@ -115,7 +115,7 @@ const PortalSettings = () => {
         <div>
           <h2 style={{ margin: 0 }}>Portal &amp; Staff Settings</h2>
           <p className="page-subtitle" style={{ margin: 0 }}>
-            Edit official portal branding, headings, contact details, and staff accounts (saved to MongoDB)
+            Edit official portal branding, headings, contact details, and staff accounts
           </p>
         </div>
       </div>
@@ -131,7 +131,7 @@ const PortalSettings = () => {
           )}
           {saveState === 'saved' && (
             <span className="badge badge-success flex items-center gap-1">
-              <CheckCircle size={12} /> Saved to MongoDB
+              <CheckCircle size={12} /> Saved
             </span>
           )}
           {saveState === 'error' && (

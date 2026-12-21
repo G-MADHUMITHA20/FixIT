@@ -620,7 +620,7 @@ exports.updateStaffMember = async (req, res) => {
 
     res.status(200).json({
       success: true,
-      message: 'Staff record saved to MongoDB',
+      message: 'Staff record updated successfully',
       data: {
         _id: staff._id,
         id: staff._id,

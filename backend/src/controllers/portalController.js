@@ -80,7 +80,7 @@ exports.updatePortalConfig = async (req, res) => {
 
     res.status(200).json({
       success: true,
-      message: 'Portal configuration saved to MongoDB',
+      message: 'Changes saved successfully',
       data: config,
     });
   } catch (error) {

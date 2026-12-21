@@ -102,7 +102,7 @@ exports.updateProfile = async (req, res) => {
 
     res.status(200).json({
       success: true,
-      message: 'Profile saved to MongoDB',
+      message: 'Profile updated successfully',
       data: {
         id: user._id,
         _id: user._id,

@@ -5,7 +5,7 @@ const { getVerifiedInventory } = require('./equipmentInventory');
 /**
  * Bounded candidate retrieval limit for high-speed evaluation
  */
-const MAX_CANDIDATES = 5;
+const MAX_CANDIDATES = 25;
 
 const ACTIVE_STATUSES = [
   'Submitted',
@@ -18,24 +18,33 @@ const ACTIVE_STATUSES = [
 
 const RESOLVED_STATUSES = ['Work Done', 'Resolved', 'Closed'];
 
-function buildLocationFilter(location, category) {
+function buildLocationFilter(location, category, title = '', description = '') {
   const trimmedLoc = (location || '').trim();
   const roomMatch = trimmedLoc.match(/\b\d+[a-zA-Z]?\b/);
   const escapedLoc = trimmedLoc.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+  const assetNums = [...extractAssetNumbers(`${title} ${description}`)];
 
+  const orClauses = [];
   if (roomMatch) {
-    return {
-      $or: [
-        { location: { $regex: new RegExp(escapedLoc, 'i') } },
-        { location: { $regex: new RegExp(`\\b${roomMatch[0]}\\b`, 'i') } },
-      ],
-    };
+    orClauses.push(
+      { location: { $regex: new RegExp(escapedLoc, 'i') } },
+      { location: { $regex: new RegExp(`\\b${roomMatch[0]}\\b`, 'i') } }
+    );
+  } else if (/washroom|bathroom|restroom/i.test(trimmedLoc)) {
+    orClauses.push({ location: { $regex: /(washroom|bathroom|restroom)/i } });
+  } else if (escapedLoc) {
+    orClauses.push({ location: { $regex: new RegExp(escapedLoc, 'i') } });
   }
-  if (/washroom|bathroom|restroom/i.test(trimmedLoc)) {
-    return { location: { $regex: /(washroom|bathroom|restroom)/i } };
+
+  for (const num of assetNums) {
+    orClauses.push(
+      { title: { $regex: new RegExp(`\\b${num}\\b`, 'i') } },
+      { description: { $regex: new RegExp(`\\b${num}\\b`, 'i') } }
+    );
   }
-  if (escapedLoc) {
-    return { location: { $regex: new RegExp(escapedLoc, 'i') } };
+
+  if (orClauses.length > 0) {
+    return { $or: orClauses };
   }
   return { category: { $regex: new RegExp(`^${category}$`, 'i') } };
 }
@@ -93,14 +102,23 @@ function hasWaterLeakFault(text) {
   return /(leak|leaking|dripping|water|overflow|wet)/i.test(String(text || ''));
 }
 
+function extractBlockIdentifier(loc) {
+  const m = String(loc || '').match(/\bblock\s+([a-z0-9]+)\b/i);
+  return m ? m[1].toLowerCase() : null;
+}
+
 function findFallbackMatch(newComplaint, activeCandidates) {
   const newText = `${newComplaint.title || ''} ${newComplaint.description || ''}`;
   const newAssets = extractAssetNumbers(newText);
   const newEquipment = extractCanonicalEquipment(newText);
   const newSub = extractSubComponents(newText);
   const newLeak = hasWaterLeakFault(newText);
+  const newBlock = extractBlockIdentifier(newComplaint.location);
 
   for (const candidate of activeCandidates) {
+    const candBlock = extractBlockIdentifier(candidate.location);
+    if (newBlock && candBlock && newBlock !== candBlock) continue;
+
     const candText = `${candidate.title || ''} ${candidate.description || ''}`;
     const candAssets = extractAssetNumbers(candText);
     const candEquipment = extractCanonicalEquipment(candText);
@@ -185,7 +203,7 @@ const findDuplicate = async (category, location, title, description, options = {
   let candidates = options.existingIssues;
 
   if (!candidates) {
-    const locationFilter = buildLocationFilter(location, category);
+    const locationFilter = buildLocationFilter(location, category, title, description);
 
     candidates = await MaintenanceIssue.find({
       ...locationFilter,
@@ -237,11 +255,22 @@ const findDuplicate = async (category, location, title, description, options = {
     );
 
     if (matchedIssue) {
-      // Guardrail: if both explicitly name different canonical equipment (e.g. projector vs fan), do not merge
+      // Guardrail: if both explicitly name different canonical equipment or conflicting sub-components, do not merge
       if (!options.existingIssues && !options.mockProvider) {
-        const newEq = extractCanonicalEquipment(`${newComplaint.title} ${newComplaint.description}`);
-        const candEq = extractCanonicalEquipment(`${matchedIssue.title} ${matchedIssue.description}`);
+        const newText = `${newComplaint.title} ${newComplaint.description}`;
+        const candText = `${matchedIssue.title} ${matchedIssue.description}`;
+        const newEq = extractCanonicalEquipment(newText);
+        const candEq = extractCanonicalEquipment(candText);
         if (newEq.size > 0 && candEq.size > 0 && ![...newEq].some((e) => candEq.has(e))) {
+          return {
+            isDuplicate: false,
+            matchingIssue: null,
+            decisionData: { ...aiResult, decision: 'NOT_DUPLICATE' },
+          };
+        }
+        const newSub = [...extractSubComponents(newText)].filter((s) => s !== 'power');
+        const candSub = [...extractSubComponents(candText)].filter((s) => s !== 'power');
+        if (newSub.length > 0 && candSub.length > 0 && !newSub.some((s) => candSub.includes(s))) {
           return {
             isDuplicate: false,
             matchingIssue: null,

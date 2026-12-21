@@ -124,7 +124,7 @@ const StudentDashboard = () => {
           <div className="flex justify-between items-center mb-3">
             <h3 style={{ margin: 0 }}>My Profile &amp; Contact Details</h3>
             {profileSaveState === 'saving' && <span className="badge badge-info">Saving...</span>}
-            {profileSaveState === 'saved' && <span className="badge badge-success">Saved to MongoDB</span>}
+            {profileSaveState === 'saved' && <span className="badge badge-success">Saved</span>}
             {profileSaveState === 'error' && <span className="badge badge-danger">Save Failed</span>}
           </div>
           {profileMessage && (
@@ -140,7 +140,7 @@ const StudentDashboard = () => {
               try {
                 await updateProfile(profileForm);
                 setProfileSaveState('saved');
-                setProfileMessage('Profile saved to MongoDB.');
+                setProfileMessage('Changes saved successfully.');
               } catch (err) {
                 setProfileSaveState('error');
                 setProfileMessage(err.response?.data?.message || 'Failed to save profile');
