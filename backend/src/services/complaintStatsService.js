@@ -159,10 +159,12 @@ async function getComplaintStats(currentUser = null) {
       const reported = issues.filter(
         (i) => i.reportedBy && i.reportedBy.toString() === uid
       );
-      const supported = await SupportingReport.countDocuments({
+      const reportedIds = new Set(reported.map((i) => i._id.toString()));
+      const supportedMasterIds = await SupportingReport.distinct('masterIssue', {
         user: uid,
         masterIssue: { $in: validIssueIds },
       });
+      const supported = supportedMasterIds.filter((id) => !reportedIds.has(id.toString())).length;
       myStats = {
         myActive: reported.filter((i) => !isResolvedStatus(i.status)).length,
         myResolved: reported.filter((i) => isResolvedStatus(i.status)).length,
