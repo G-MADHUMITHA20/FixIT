@@ -226,81 +226,58 @@ const AdminDashboard = () => {
         </div>
       )}
 
-      {/* Top KPIs */}
-      <h3 style={{ fontSize: '1.1rem', marginBottom: '1rem', color: 'var(--color-text-primary)' }}>
+      {/* Top KPIs (7 Compact Cards in Single Desktop Row) */}
+      <h3 style={{ fontSize: '1.05rem', marginBottom: '0.75rem', color: 'var(--color-text-primary)' }}>
         Key Operational Metrics
       </h3>
-      <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(160px, 1fr))', gap: '1.25rem', marginBottom: '2.5rem' }}>
-        <div className="surface-card" style={{ borderTop: '4px solid var(--color-text-muted)' }}>
-          <h3 style={{ margin: 0, fontSize: '0.85rem', color: 'var(--color-text-secondary)', textTransform: 'uppercase' }}>
-            Total Complaints
-          </h3>
-          <p style={{ margin: '0.5rem 0 0 0', fontSize: '2rem', fontWeight: 700, color: 'var(--color-text-primary)' }}>
+      <div className="admin-kpi-grid">
+        <div className="surface-card admin-kpi-card" style={{ borderTop: '3px solid var(--color-text-muted)' }}>
+          <h3 className="admin-kpi-label">Total Complaints</h3>
+          <p className="admin-kpi-value" style={{ color: 'var(--color-text-primary)' }}>
             {stats.total ?? 0}
           </p>
         </div>
 
-        <div className="surface-card" style={{ borderTop: '4px solid var(--color-warning)' }}>
-          <h3 style={{ margin: 0, fontSize: '0.85rem', color: 'var(--color-text-secondary)', textTransform: 'uppercase' }}>
-            Pending
-          </h3>
-          <p style={{ margin: '0.5rem 0 0 0', fontSize: '2rem', fontWeight: 700, color: 'var(--color-warning)' }}>
+        <div className="surface-card admin-kpi-card" style={{ borderTop: '3px solid var(--color-warning)' }}>
+          <h3 className="admin-kpi-label">Pending</h3>
+          <p className="admin-kpi-value" style={{ color: 'var(--color-warning)' }}>
             {stats.pending ?? 0}
           </p>
         </div>
 
-        <div className="surface-card" style={{ borderTop: '4px solid var(--color-danger)' }}>
-          <h3 style={{ margin: 0, fontSize: '0.85rem', color: 'var(--color-text-secondary)', textTransform: 'uppercase' }}>
-            Unassigned
-          </h3>
-          <p style={{ margin: '0.5rem 0 0 0', fontSize: '2rem', fontWeight: 700, color: 'var(--color-danger)' }}>
+        <div className="surface-card admin-kpi-card" style={{ borderTop: '3px solid var(--color-danger)' }}>
+          <h3 className="admin-kpi-label">Unassigned</h3>
+          <p className="admin-kpi-value" style={{ color: 'var(--color-danger)' }}>
             {stats.unassignedCount ?? 0}
           </p>
         </div>
 
-        <div className="surface-card" style={{ borderTop: '4px solid var(--color-primary)' }}>
-          <h3 style={{ margin: 0, fontSize: '0.85rem', color: 'var(--color-text-secondary)', textTransform: 'uppercase' }}>
-            Assigned
-          </h3>
-          <p style={{ margin: '0.5rem 0 0 0', fontSize: '2rem', fontWeight: 700, color: 'var(--color-primary)' }}>
+        <div className="surface-card admin-kpi-card" style={{ borderTop: '3px solid var(--color-primary)' }}>
+          <h3 className="admin-kpi-label">Assigned</h3>
+          <p className="admin-kpi-value" style={{ color: 'var(--color-primary)' }}>
             {stats.assigned ?? 0}
           </p>
         </div>
 
-        <div className="surface-card" style={{ borderTop: '4px solid var(--color-info)' }}>
-          <h3 style={{ margin: 0, fontSize: '0.85rem', color: 'var(--color-text-secondary)', textTransform: 'uppercase' }}>
-            In Progress
-          </h3>
-          <p style={{ margin: '0.5rem 0 0 0', fontSize: '2rem', fontWeight: 700, color: 'var(--color-info)' }}>
+        <div className="surface-card admin-kpi-card" style={{ borderTop: '3px solid var(--color-info)' }}>
+          <h3 className="admin-kpi-label">In Progress</h3>
+          <p className="admin-kpi-value" style={{ color: 'var(--color-info)' }}>
             {stats.inProgress ?? 0}
           </p>
         </div>
 
-        <div className="surface-card" style={{ borderTop: '4px solid var(--color-success)' }}>
-          <h3 style={{ margin: 0, fontSize: '0.85rem', color: 'var(--color-text-secondary)', textTransform: 'uppercase' }}>
-            Resolved
-          </h3>
-          <p style={{ margin: '0.5rem 0 0 0', fontSize: '2rem', fontWeight: 700, color: 'var(--color-success)' }}>
+        <div className="surface-card admin-kpi-card" style={{ borderTop: '3px solid var(--color-success)' }}>
+          <h3 className="admin-kpi-label">Resolved</h3>
+          <p className="admin-kpi-value" style={{ color: 'var(--color-success)' }}>
             {stats.resolved ?? 0}
           </p>
         </div>
 
-        <div className="surface-card" style={{ borderTop: '4px solid var(--color-info)' }}>
-          <h3 style={{ margin: 0, fontSize: '0.85rem', color: 'var(--color-text-secondary)', textTransform: 'uppercase' }}>
-            Supporting Users
-          </h3>
-          <p style={{ margin: '0.5rem 0 0 0', fontSize: '2rem', fontWeight: 700, color: 'var(--color-info)' }}>
-            {stats.totalSupportingUsers ?? 0}
-          </p>
-        </div>
-
-        <div className="surface-card" style={{ borderTop: '4px solid var(--color-primary)' }}>
-          <h3 style={{ margin: 0, fontSize: '0.85rem', color: 'var(--color-text-secondary)', textTransform: 'uppercase' }}>
-            Available Technicians
-          </h3>
-          <p style={{ margin: '0.5rem 0 0 0', fontSize: '2rem', fontWeight: 700, color: 'var(--color-primary)' }}>
+        <div className="surface-card admin-kpi-card" style={{ borderTop: '3px solid var(--color-primary)' }}>
+          <h3 className="admin-kpi-label">Available Technicians</h3>
+          <p className="admin-kpi-value" style={{ color: 'var(--color-primary)' }}>
             {stats.availableTechnicians ?? activeTechnicians.length}{' '}
-            <span style={{ fontSize: '1rem', fontWeight: 400, color: 'var(--color-text-muted)' }}>
+            <span style={{ fontSize: '0.85rem', fontWeight: 400, color: 'var(--color-text-muted)' }}>
               / {stats.totalTechnicians ?? workers.length}
             </span>
           </p>

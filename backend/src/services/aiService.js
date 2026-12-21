@@ -328,7 +328,7 @@ async function classifyComplaint(title, description, location = '') {
 
   const apiUrl = process.env.GEMMA_API_URL || 'http://127.0.0.1:11434/api/generate';
   const modelName = process.env.GEMMA_MODEL || 'gemma4';
-  const timeoutMs = parseInt(process.env.GEMMA_TIMEOUT_MS, 10) || 5000;
+  const timeoutMs = parseInt(process.env.GEMMA_TIMEOUT_MS, 10) || 3000;
 
   const prompt = `You are FixIt AI's Gemma 4 maintenance triage system for a university campus.
 Analyze the following maintenance complaint and extract:
@@ -370,8 +370,8 @@ JSON Output:`;
       }
     }
 
-    // B. If not using Cloud or Cloud failed, try local Ollama runtime
-    if (!rawText) {
+    // B. Try local Ollama runtime only if Cloud is unconfigured or GEMMA_API_URL is explicitly set
+    if (!rawText && (!process.env.GEMINI_API_KEY || process.env.GEMMA_API_URL)) {
       const payload = {
         model: modelName,
         prompt: prompt,

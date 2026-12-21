@@ -378,7 +378,7 @@ async function assignBestWorker(issue, assignedById = null) {
           updatedBy: assignedById || updatedWorker._id,
           previousStatus: 'Pending Assignment',
           newStatus: 'Assigned',
-          note: `Automatically assigned to worker: ${updatedWorker.name} (Specialization: ${updatedWorker.specialization}, Active Load: ${updatedWorker.activeAssignmentsCount}).`,
+          note: `Automatically assigned to worker: ${updatedWorker.name} (Specialization: ${updatedWorker.specialization}).`,
         });
 
         // Notify assigned worker immediately

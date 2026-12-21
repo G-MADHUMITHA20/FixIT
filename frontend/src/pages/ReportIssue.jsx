@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useState, useRef } from 'react';
 import { useNavigate } from 'react-router-dom';
 import api from '../services/api';
 import { PenTool, AlertTriangle, MapPin, Tag, Flag } from 'lucide-react';
@@ -26,10 +26,13 @@ const ReportIssue = () => {
   const [error, setError] = useState('');
   const [successMsg, setSuccessMsg] = useState('');
   const [duplicateIssue, setDuplicateIssue] = useState(null);
+  const submittingRef = useRef(false);
   const navigate = useNavigate();
 
   const handleSubmit = async (e, bypass = false) => {
     if (e) e.preventDefault();
+    if (submittingRef.current) return;
+    submittingRef.current = true;
     setLoading(true);
     setError('');
     setSuccessMsg('');
@@ -43,11 +46,14 @@ const ReportIssue = () => {
         setError(err.response?.data?.message || 'Error reporting issue');
       }
     } finally {
+      submittingRef.current = false;
       setLoading(false);
     }
   };
 
   const handleSupportExisting = async () => {
+    if (submittingRef.current) return;
+    submittingRef.current = true;
     setLoading(true);
     setError('');
     try {
@@ -58,6 +64,7 @@ const ReportIssue = () => {
       setError(err.response?.data?.message || 'Error supporting issue');
       setDuplicateIssue(null);
     } finally {
+      submittingRef.current = false;
       setLoading(false);
     }
   };
@@ -215,7 +222,7 @@ const ReportIssue = () => {
             
             <div style={{ paddingTop: '1.5rem', borderTop: '1px solid var(--color-border)', display: 'flex', justifyContent: 'flex-end' }}>
               <button type="submit" disabled={loading} className="btn btn-primary" style={{ padding: '0.75rem 2rem' }}>
-                {loading ? 'Submitting...' : 'Submit Issue'}
+                {loading ? 'Submitting Complaint...' : 'Submit Issue'}
               </button>
             </div>
           </form>

@@ -46,7 +46,9 @@ function sanitizeUpdatesForRole(updates, user) {
   return updates.map((u) => {
     const obj = typeof u.toObject === 'function' ? u.toObject() : { ...u };
     if (typeof obj.note === 'string') {
-      obj.note = obj.note.replace(/Active Load:\s*(\d+)\s*\/\s*\d+/gi, 'Active Load: $1');
+      obj.note = obj.note
+        .replace(/,\s*Active Load:\s*\d+(?:\s*\/\s*\d+)?/gi, '')
+        .replace(/Active Load:\s*(\d+)\s*\/\s*\d+/gi, 'Active Load: $1');
     }
     if (isAdmin) return obj;
 
@@ -72,19 +74,147 @@ exports.createIssue = async (req, res) => {
     req.body.reportedBy = req.user.id;
     req.body.reporterType = req.user.role === 'staff' ? 'staff' : 'student';
 
-    // 1. Run Gemma 4 AI Complaint Classification
-    const aiResult = await classifyComplaint(
+    // Rapid double-click guard (within 5 seconds for identical title + location by same user)
+    if (!req.body.bypassDuplicateCheck && req.body.title && req.body.location) {
+      const fiveSecsAgo = new Date(Date.now() - 5000);
+      const recentIdentical = await MaintenanceIssue.findOne({
+        reportedBy: req.user.id,
+        title: req.body.title,
+        location: req.body.location,
+        createdAt: { $gte: fiveSecsAgo },
+      })
+        .populate('assignedTechnician', 'name technicianId specialization')
+        .lean();
+      if (recentIdentical) {
+        const dupSupportCount = await SupportingReport.countDocuments({ masterIssue: recentIdentical._id });
+        return res.status(409).json({
+          success: false,
+          isDuplicate: true,
+          message: 'A similar issue has already been reported on campus. Are you also experiencing this problem?',
+          existingIssue: {
+            id: recentIdentical._id,
+            title: recentIdentical.title,
+            description: recentIdentical.description,
+            category: recentIdentical.category,
+            location: recentIdentical.location,
+            status: recentIdentical.status,
+            supportCount: dupSupportCount,
+            affectedUsers: 1 + dupSupportCount,
+            assignedTechnician: recentIdentical.assignedTechnician
+              ? {
+                  name: recentIdentical.assignedTechnician.name,
+                  technicianId: recentIdentical.assignedTechnician.technicianId,
+                  specialization: recentIdentical.assignedTechnician.specialization,
+                }
+              : null,
+          },
+        });
+      }
+    }
+
+    // 1 & 2. Run AI classification, duplicate detection, and recurring reference check in parallel
+    const dupPromise = !req.body.bypassDuplicateCheck
+      ? (async () => {
+          let duplicate = null;
+          let isUncertain = false;
+          let decisionData = null;
+          try {
+            if (typeof duplicateDetection.findDuplicateWithDetails === 'function') {
+              const duplicateResult = await duplicateDetection.findDuplicateWithDetails(
+                req.body.category,
+                req.body.location,
+                req.body.title,
+                req.body.description
+              );
+              if (duplicateResult && duplicateResult.isDuplicate && duplicateResult.matchingIssue) {
+                duplicate = duplicateResult.matchingIssue;
+                decisionData = duplicateResult.decisionData;
+              } else if (duplicateResult && duplicateResult.isUncertain && duplicateResult.matchingIssue) {
+                duplicate = duplicateResult.matchingIssue;
+                isUncertain = true;
+                decisionData = duplicateResult.decisionData;
+              }
+            } else if (typeof findDuplicate === 'function') {
+              duplicate = await findDuplicate(
+                req.body.category,
+                req.body.location,
+                req.body.title,
+                req.body.description
+              );
+            }
+          } catch (dupErr) {
+            console.warn('[Duplicate Detection Fallback]', dupErr.message);
+            const locFilter = buildLocationFilter(req.body.location, req.body.category);
+            const activeCandidates = await MaintenanceIssue.find({
+              ...locFilter,
+              status: { $in: ACTIVE_STATUSES },
+            })
+              .populate('assignedTechnician', 'name technicianId specialization')
+              .sort({ createdAt: -1 })
+              .limit(5)
+              .lean();
+            const fb = findFallbackMatch(req.body, activeCandidates);
+            if (fb.isDuplicate && fb.matchingIssue) {
+              duplicate = fb.matchingIssue;
+            }
+          }
+          return { duplicate, isUncertain, decisionData };
+        })()
+      : Promise.resolve({ duplicate: null, isUncertain: false, decisionData: null });
+
+    const resolvedRefPromise = findResolvedReference(
+      req.body.location,
       req.body.title,
-      req.body.description,
-      req.body.location
-    );
+      req.body.description
+    ).catch(() => null);
+
+    const [aiResult, dupOutcome, prevResolved] = await Promise.all([
+      classifyComplaint(req.body.title, req.body.description, req.body.location),
+      dupPromise,
+      resolvedRefPromise,
+    ]);
+
+    if (dupOutcome.duplicate) {
+      let populatedDup = dupOutcome.duplicate;
+      if (!populatedDup.assignedTechnician?.name && populatedDup.assignedTechnician) {
+        populatedDup =
+          (await MaintenanceIssue.findById(populatedDup._id || populatedDup.id)
+            .populate('assignedTechnician', 'name technicianId specialization')
+            .lean()) || populatedDup;
+      }
+      const dupId = populatedDup._id || populatedDup.id;
+      const dupSupportCount = await SupportingReport.countDocuments({ masterIssue: dupId });
+      return res.status(409).json({
+        success: false,
+        isDuplicate: true,
+        isUncertain: dupOutcome.isUncertain,
+        message: 'A similar issue has already been reported on campus. Are you also experiencing this problem?',
+        decisionData: dupOutcome.decisionData,
+        existingIssue: {
+          id: dupId,
+          title: populatedDup.title,
+          description: populatedDup.description,
+          category: populatedDup.category,
+          location: populatedDup.location,
+          status: populatedDup.status,
+          supportCount: dupSupportCount,
+          affectedUsers: 1 + dupSupportCount,
+          assignedTechnician: populatedDup.assignedTechnician
+            ? {
+                name: populatedDup.assignedTechnician.name,
+                technicianId: populatedDup.assignedTechnician.technicianId,
+                specialization: populatedDup.assignedTechnician.specialization,
+              }
+            : null,
+        },
+      });
+    }
 
     // Apply AI predictions if user didn't explicitly specify, or enhance
     if (!req.body.category || req.body.category === 'Other') {
       req.body.category = aiResult.category;
     }
 
-    // Safety Escalation: If AI detects danger or safety rules trigger, escalate immediately
     if (aiResult.is_dangerous) {
       req.body.priority = 'Critical';
       req.body.isSafetyHazard = true;
@@ -92,19 +222,12 @@ exports.createIssue = async (req, res) => {
       req.body.isEscalated = true;
       req.body.escalatedAt = new Date();
     } else if (!req.body.priority) {
-      // Map AI urgency to FixIt priority levels only if user didn't specify priority
-      const urgencyMap = {
-        low: 'Low',
-        normal: 'Medium',
-        high: 'High',
-        critical: 'Critical',
-      };
+      const urgencyMap = { low: 'Low', normal: 'Medium', high: 'High', critical: 'Critical' };
       if (aiResult.urgency && urgencyMap[aiResult.urgency]) {
         req.body.priority = urgencyMap[aiResult.urgency];
       }
     }
 
-    // If location was empty and AI extracted a location, fill it
     if ((!req.body.location || req.body.location.trim() === '') && aiResult.location_extracted) {
       req.body.location = aiResult.location_extracted;
     }
@@ -121,138 +244,57 @@ exports.createIssue = async (req, res) => {
       rawOutput: aiResult.rawOutput,
     };
 
-    // By default, issue starts as Pending Assignment before auto-assignment
     req.body.status = 'Pending Assignment';
     req.body.assignmentStatus = 'unassigned';
 
-    // 2. Duplicate Detection (against active complaints only; never link to Resolved/Closed)
-    if (!req.body.bypassDuplicateCheck) {
-      let duplicate = null;
-      let isUncertain = false;
-      let decisionData = null;
-
-      try {
-        if (typeof duplicateDetection.findDuplicateWithDetails === 'function') {
-          const duplicateResult = await duplicateDetection.findDuplicateWithDetails(
-            req.body.category,
-            req.body.location,
-            req.body.title,
-            req.body.description
-          );
-          if (duplicateResult && duplicateResult.isDuplicate && duplicateResult.matchingIssue) {
-            duplicate = duplicateResult.matchingIssue;
-            decisionData = duplicateResult.decisionData;
-          } else if (duplicateResult && duplicateResult.isUncertain && duplicateResult.matchingIssue) {
-            duplicate = duplicateResult.matchingIssue;
-            isUncertain = true;
-            decisionData = duplicateResult.decisionData;
-          }
-        } else if (typeof findDuplicate === 'function') {
-          duplicate = await findDuplicate(
-            req.body.category,
-            req.body.location,
-            req.body.title,
-            req.body.description
-          );
-        }
-      } catch (dupErr) {
-        // Fallback to deterministic equipment & location matching if external AI API is unavailable
-        console.warn('[Duplicate Detection Fallback]', dupErr.message);
-        const locFilter = buildLocationFilter(req.body.location, req.body.category);
-        const activeCandidates = await MaintenanceIssue.find({
-          ...locFilter,
-          status: { $in: ACTIVE_STATUSES },
-        })
-          .populate('assignedTechnician', 'name technicianId specialization')
-          .sort({ createdAt: -1 })
-          .limit(5)
-          .lean();
-        const fb = findFallbackMatch(req.body, activeCandidates);
-        if (fb.isDuplicate && fb.matchingIssue) {
-          duplicate = fb.matchingIssue;
-        }
-      }
-
-      if (duplicate) {
-        let populatedDup = duplicate;
-        if (!duplicate.assignedTechnician?.name && duplicate.assignedTechnician) {
-          populatedDup = await MaintenanceIssue.findById(duplicate._id || duplicate.id)
-            .populate('assignedTechnician', 'name technicianId specialization')
-            .lean() || duplicate;
-        }
-        const dupId = populatedDup._id || populatedDup.id;
-        const dupSupportCount = await SupportingReport.countDocuments({ masterIssue: dupId });
-        return res.status(409).json({
-          success: false,
-          isDuplicate: true,
-          isUncertain,
-          message: 'A similar issue has already been reported on campus. Are you also experiencing this problem?',
-          decisionData,
-          existingIssue: {
-            id: dupId,
-            title: populatedDup.title,
-            description: populatedDup.description,
-            category: populatedDup.category,
-            location: populatedDup.location,
-            status: populatedDup.status,
-            supportCount: dupSupportCount,
-            affectedUsers: 1 + dupSupportCount,
-            assignedTechnician: populatedDup.assignedTechnician
-              ? {
-                  name: populatedDup.assignedTechnician.name,
-                  technicianId: populatedDup.assignedTechnician.technicianId,
-                  specialization: populatedDup.assignedTechnician.specialization,
-                }
-              : null,
-          },
-        });
-      }
-    }
-
-    // Check for previously resolved/closed recurring reference (non-blocking)
-    let recurringReference = null;
-    try {
-      const prevResolved = await findResolvedReference(
-        req.body.location,
-        req.body.title,
-        req.body.description
-      );
-      if (prevResolved) {
-        recurringReference = {
+    const recurringReference = prevResolved
+      ? {
           id: prevResolved._id,
           title: prevResolved.title,
           location: prevResolved.location,
           status: prevResolved.status,
-        };
-      }
-    } catch {
-      // Non-fatal
-    }
+        }
+      : null;
 
     // 3. Save Issue in Database
-    let issue = await MaintenanceIssue.create(req.body);
+    const issue = await MaintenanceIssue.create(req.body);
 
-    // Initial timeline entry (neutral wording)
-    await IssueUpdate.create({
-      issueId: issue._id,
-      updatedBy: req.user.id,
-      note: `Complaint submitted by ${req.user.name} (${issue.category}).`,
+    // 4 & 5. Create initial timeline entry, fetch admins, and run auto-assignment in parallel
+    const assignPromise = assignBestWorker(issue).catch(async (assignErr) => {
+      console.error('Automatic assignment error (complaint preserved):', assignErr.message);
+      await MaintenanceIssue.findByIdAndUpdate(issue._id, {
+        status: 'Pending Assignment',
+        assignmentStatus: 'failed_no_worker',
+        assignmentFailureReason: 'Automatic assignment encountered an error; queued for retry.',
+      });
+      return { assigned: false, reason: 'Pending automatic assignment' };
     });
 
-    // 4. Notify admins (critical safety alert or standard new complaint notice)
-    const admins = await User.find({ role: 'admin' }).select('_id');
+    const [, admins, assignmentResult] = await Promise.all([
+      IssueUpdate.create({
+        issueId: issue._id,
+        updatedBy: req.user.id,
+        note: `Complaint submitted by ${req.user.name} (${issue.category}).`,
+      }),
+      User.find({ role: 'admin' }).select('_id').lean(),
+      assignPromise,
+    ]);
+
+    // Notify admins in parallel
     const submittedTime = new Date(issue.createdAt || Date.now()).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
     const ticketRef = issue._id.toString().slice(-6).toUpperCase();
     if (issue.isSafetyHazard) {
-      for (const admin of admins) {
-        await createUniqueNotification({
-          recipient: admin._id,
-          type: 'safety_alert',
-          title: 'Critical Safety Escalation',
-          message: `Ticket #${ticketRef}: "${issue.title}" reported by ${req.user.name} at ${submittedTime} (${issue.location}). ${issue.safetyHazardReason}`,
-          issue: issue._id,
-        });
-      }
+      await Promise.all(
+        admins.map((admin) =>
+          createUniqueNotification({
+            recipient: admin._id,
+            type: 'safety_alert',
+            title: 'Critical Safety Escalation',
+            message: `Ticket #${ticketRef}: "${issue.title}" reported by ${req.user.name} at ${submittedTime} (${issue.location}). ${issue.safetyHazardReason}`,
+            issue: issue._id,
+          })
+        )
+      );
       eventService.broadcast('safety_alert', {
         issueId: issue._id,
         title: issue.title,
@@ -260,28 +302,17 @@ exports.createIssue = async (req, res) => {
         reason: issue.safetyHazardReason,
       });
     } else {
-      for (const admin of admins) {
-        await createUniqueNotification({
-          recipient: admin._id,
-          type: 'new_complaint',
-          title: 'New complaint submitted',
-          message: `Ticket #${ticketRef}: "${issue.title}" (${issue.priority} Priority) reported by ${req.user.name} at ${submittedTime}.`,
-          issue: issue._id,
-        });
-      }
-    }
-
-    // 5. Run Automatic Worker Assignment Algorithm (non-fatal if no worker is available)
-    let assignmentResult = { assigned: false, reason: 'Pending automatic assignment' };
-    try {
-      assignmentResult = await assignBestWorker(issue);
-    } catch (assignErr) {
-      console.error('Automatic assignment error (complaint preserved):', assignErr.message);
-      await MaintenanceIssue.findByIdAndUpdate(issue._id, {
-        status: 'Pending Assignment',
-        assignmentStatus: 'failed_no_worker',
-        assignmentFailureReason: 'Automatic assignment encountered an error; queued for retry.',
-      });
+      await Promise.all(
+        admins.map((admin) =>
+          createUniqueNotification({
+            recipient: admin._id,
+            type: 'new_complaint',
+            title: 'New complaint submitted',
+            message: `Ticket #${ticketRef}: "${issue.title}" (${issue.priority} Priority) reported by ${req.user.name} at ${submittedTime}.`,
+            issue: issue._id,
+          })
+        )
+      );
     }
 
     // Refetch the issue with all assignment fields populated
