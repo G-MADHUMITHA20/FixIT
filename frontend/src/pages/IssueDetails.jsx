@@ -454,7 +454,7 @@ const IssueDetails = () => {
           {user.role === 'admin' && Array.isArray(issue.supportingReports) && issue.supportingReports.length > 0 && (
             <div className="mb-4">
               <h3 style={{ fontSize: '1.1rem', color: 'var(--color-text-primary)', borderBottom: '1px solid var(--color-border)', paddingBottom: '0.5rem', marginBottom: '1rem' }}>
-                Supporting Reports ({issue.supportingReports.length}) &mdash; {1 + issue.supportingReports.length} People Reported This Issue
+                1 Original Report &bull; Supporting Users ({issue.supportingReports.length})
               </h3>
               <div style={{ display: 'flex', flexDirection: 'column', gap: '0.75rem' }}>
                 {issue.supportingReports.map((rep) => (

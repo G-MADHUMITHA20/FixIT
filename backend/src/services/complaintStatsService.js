@@ -49,6 +49,11 @@ async function getComplaintStats(currentUser = null) {
   const assignedCount = issues.filter((i) => hasValidTechnician(i) && !isResolvedStatus(i.status)).length;
   const unassignedCount = issues.filter((i) => !hasValidTechnician(i) && !isResolvedStatus(i.status)).length;
 
+  const validIssueIds = issues.map((i) => i._id);
+  const totalSupportingUsers = await SupportingReport.countDocuments({
+    masterIssue: { $in: validIssueIds },
+  });
+
   const critical = issues.filter((i) => normalizeStatus(i.priority) === 'Critical').length;
   const resolutionPercentage = total === 0 ? 0 : Math.round((resolved / total) * 100);
 
@@ -154,7 +159,6 @@ async function getComplaintStats(currentUser = null) {
       const reported = issues.filter(
         (i) => i.reportedBy && i.reportedBy.toString() === uid
       );
-      const validIssueIds = issues.map((i) => i._id);
       const supported = await SupportingReport.countDocuments({
         user: uid,
         masterIssue: { $in: validIssueIds },
@@ -172,6 +176,8 @@ async function getComplaintStats(currentUser = null) {
   return {
     total,
     totalIssues: total,
+    submittedComplaints: total,
+    totalSupportingUsers,
     pending,
     assigned,
     assignedCount,

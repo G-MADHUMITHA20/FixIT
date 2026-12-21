@@ -285,6 +285,15 @@ const AdminDashboard = () => {
           </p>
         </div>
 
+        <div className="surface-card" style={{ borderTop: '4px solid var(--color-info)' }}>
+          <h3 style={{ margin: 0, fontSize: '0.85rem', color: 'var(--color-text-secondary)', textTransform: 'uppercase' }}>
+            Supporting Users
+          </h3>
+          <p style={{ margin: '0.5rem 0 0 0', fontSize: '2rem', fontWeight: 700, color: 'var(--color-info)' }}>
+            {stats.totalSupportingUsers ?? 0}
+          </p>
+        </div>
+
         <div className="surface-card" style={{ borderTop: '4px solid var(--color-primary)' }}>
           <h3 style={{ margin: 0, fontSize: '0.85rem', color: 'var(--color-text-secondary)', textTransform: 'uppercase' }}>
             Available Technicians
@@ -356,7 +365,7 @@ const AdminDashboard = () => {
                     </p>
                     {(issue.supportCount ?? (Array.isArray(issue.supportedBy) ? issue.supportedBy.length : 0)) > 0 && (
                       <div style={{ fontSize: '0.78rem', fontWeight: 600, color: 'var(--color-info)', marginBottom: '0.5rem' }}>
-                        {1 + (issue.supportCount ?? issue.supportedBy.length)} People Reported This Issue ({issue.supportCount ?? issue.supportedBy.length} Supporting User{(issue.supportCount ?? issue.supportedBy.length) > 1 ? 's' : ''})
+                        1 Original Report &bull; {issue.supportCount ?? issue.supportedBy.length} Supporting User{(issue.supportCount ?? issue.supportedBy.length) > 1 ? 's' : ''}
                       </div>
                     )}
                     <div style={{ fontSize: '0.85rem', padding: '0.5rem 0.7rem', background: 'var(--color-background)', borderRadius: 'var(--radius-sm)', marginBottom: '0.75rem' }}>
