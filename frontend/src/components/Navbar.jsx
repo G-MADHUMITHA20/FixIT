@@ -86,6 +86,7 @@ const Navbar = () => {
                 <Link to="/student-dashboard" className={`app-nav-link ${isActive('/student-dashboard')}`}>Dashboard</Link>
                 <Link to="/report-issue" className={`app-nav-link ${isActive('/report-issue')}`}>Report Issue</Link>
                 <Link to="/my-issues" className={`app-nav-link ${isActive('/my-issues')}`}>My Issues</Link>
+                <Link to="/my-supported-issues" className={`app-nav-link ${isActive('/my-supported-issues')}`}>Supported Issues</Link>
                 <Link to="/public-issues" className={`app-nav-link ${isActive('/public-issues')}`}>Campus Issues</Link>
               </>
             )}

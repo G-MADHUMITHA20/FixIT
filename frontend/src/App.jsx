@@ -12,6 +12,7 @@ import PortalSettings from './pages/PortalSettings';
 import TechnicianDashboard from './pages/TechnicianDashboard';
 import ReportIssue from './pages/ReportIssue';
 import MyIssues from './pages/MyIssues';
+import MySupportedIssues from './pages/MySupportedIssues';
 import PublicIssues from './pages/PublicIssues';
 import IssueDetails from './pages/IssueDetails';
 import './index.css';
@@ -73,6 +74,7 @@ function App() {
 
                   <Route path="/report-issue" element={<ProtectedRoute allowedRoles={['student', 'staff']}><ReportIssue /></ProtectedRoute>} />
                   <Route path="/my-issues" element={<ProtectedRoute allowedRoles={['student', 'staff']}><MyIssues /></ProtectedRoute>} />
+                  <Route path="/my-supported-issues" element={<ProtectedRoute allowedRoles={['student', 'staff']}><MySupportedIssues /></ProtectedRoute>} />
                   <Route path="/public-issues" element={<ProtectedRoute><PublicIssues /></ProtectedRoute>} />
                   <Route path="/issues/:id" element={<ProtectedRoute><IssueDetails /></ProtectedRoute>} />
 

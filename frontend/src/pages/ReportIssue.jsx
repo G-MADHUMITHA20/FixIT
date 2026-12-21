@@ -24,6 +24,7 @@ const ReportIssue = () => {
   });
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState('');
+  const [successMsg, setSuccessMsg] = useState('');
   const [duplicateIssue, setDuplicateIssue] = useState(null);
   const navigate = useNavigate();
 
@@ -31,6 +32,7 @@ const ReportIssue = () => {
     if (e) e.preventDefault();
     setLoading(true);
     setError('');
+    setSuccessMsg('');
     try {
       await api.post('/issues', { ...formData, bypassDuplicateCheck: bypass });
       navigate('/my-issues');
@@ -47,12 +49,14 @@ const ReportIssue = () => {
 
   const handleSupportExisting = async () => {
     setLoading(true);
+    setError('');
     try {
-      await api.post(`/issues/${duplicateIssue.id}/support`);
-      navigate('/my-issues');
+      const res = await api.post(`/issues/${duplicateIssue.id}/support`, formData);
+      setSuccessMsg(res.data?.message || 'You are now supporting this issue.');
+      setTimeout(() => navigate('/my-supported-issues'), 900);
     } catch (err) {
       setError(err.response?.data?.message || 'Error supporting issue');
-      setDuplicateIssue(null); // Return to form
+      setDuplicateIssue(null);
     } finally {
       setLoading(false);
     }
@@ -72,13 +76,16 @@ const ReportIssue = () => {
 
       <div className="surface-card" style={{ maxWidth: '700px', margin: '0 auto', padding: '2rem' }}>
         {error && <div className="alert alert-danger mb-3">{error}</div>}
+        {successMsg && <div className="alert alert-success mb-3">{successMsg}</div>}
         
         {duplicateIssue ? (
           <div style={{ backgroundColor: 'color-mix(in srgb, var(--color-warning) 10%, var(--color-surface))', padding: '1.5rem', borderRadius: 'var(--radius-lg)', border: '1px solid color-mix(in srgb, var(--color-warning) 30%, transparent)' }}>
             <h3 className="flex items-center gap-1 text-warning mt-0" style={{ fontSize: '1.1rem' }}>
-              <AlertTriangle size={20} /> Similar Issue Already Reported
+              <AlertTriangle size={20} /> A similar issue has already been reported!
             </h3>
-            <p style={{ fontSize: '0.95rem', marginBottom: '1.5rem', color: 'var(--color-text-secondary)' }}>A similar maintenance issue has already been reported in this location.</p>
+            <p style={{ fontSize: '0.95rem', marginBottom: '1.5rem', color: 'var(--color-text-secondary)' }}>
+              You can support the existing master complaint to track its progress, or submit your report as a separate new complaint.
+            </p>
             
             <div className="surface-card" style={{ marginBottom: '1.5rem', padding: '1.25rem' }}>
               <h4 style={{ margin: '0 0 0.5rem 0', fontSize: '1.1rem', color: 'var(--color-text-primary)' }}>{duplicateIssue.title}</h4>
@@ -87,23 +94,34 @@ const ReportIssue = () => {
                 <span style={{ fontSize: '0.85rem', color: 'var(--color-text-secondary)' }}>{duplicateIssue.location}</span>
               </div>
               
-              <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '1rem', marginTop: '1rem' }}>
+              <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(140px, 1fr))', gap: '1rem', marginTop: '1rem' }}>
                 <div>
                   <span style={{ display: 'block', fontSize: '0.75rem', textTransform: 'uppercase', color: 'var(--color-text-muted)' }}>Status</span>
-                  <span className={`badge badge-${duplicateIssue.status.toLowerCase().replace(' ', '-')}`}>{duplicateIssue.status}</span>
+                  <span className={`badge badge-${duplicateIssue.status.toLowerCase().replace(/\s+/g, '-')}`}>{duplicateIssue.status}</span>
                 </div>
                 <div>
-                  <span style={{ display: 'block', fontSize: '0.75rem', textTransform: 'uppercase', color: 'var(--color-text-muted)' }}>Affected</span>
-                  <span style={{ fontSize: '0.9rem', fontWeight: 600 }}>{duplicateIssue.affectedUsers} Users</span>
+                  <span style={{ display: 'block', fontSize: '0.75rem', textTransform: 'uppercase', color: 'var(--color-text-muted)' }}>Assigned Technician</span>
+                  <span style={{ fontSize: '0.9rem', fontWeight: 600 }}>
+                    {duplicateIssue.assignedTechnician
+                      ? `${duplicateIssue.assignedTechnician.name}${duplicateIssue.assignedTechnician.technicianId ? ` (${duplicateIssue.assignedTechnician.technicianId})` : ''}`
+                      : 'Pending Assignment'}
+                  </span>
+                </div>
+                <div>
+                  <span style={{ display: 'block', fontSize: '0.75rem', textTransform: 'uppercase', color: 'var(--color-text-muted)' }}>Reported By</span>
+                  <span style={{ fontSize: '0.9rem', fontWeight: 600 }}>{duplicateIssue.affectedUsers} People</span>
                 </div>
               </div>
             </div>
             
-            <div className="flex gap-2">
+            <div className="flex gap-2" style={{ flexWrap: 'wrap' }}>
               <button onClick={handleSupportExisting} disabled={loading} className="btn btn-primary" style={{ flex: 1 }}>
                 {loading ? 'Processing...' : 'Support Existing Issue'}
               </button>
-              <button onClick={handleCancel} disabled={loading} className="btn btn-secondary" style={{ flex: 1 }}>
+              <button onClick={() => handleSubmit(null, true)} disabled={loading} className="btn btn-secondary" style={{ flex: 1 }}>
+                Submit as a New Complaint
+              </button>
+              <button onClick={handleCancel} disabled={loading} className="btn btn-secondary">
                 Cancel
               </button>
             </div>

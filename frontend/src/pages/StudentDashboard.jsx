@@ -37,17 +37,20 @@ const StudentDashboard = () => {
     campusTotal: 0,
   });
   const [myIssues, setMyIssues] = useState([]);
+  const [supportedIssues, setSupportedIssues] = useState([]);
   const [loading, setLoading] = useState(true);
 
   const fetchStats = useCallback(async () => {
     try {
-      const [statsRes, myRes] = await Promise.all([
+      const [statsRes, myRes, supportedRes] = await Promise.all([
         api.get('/issues/stats'),
         api.get('/issues?my=true'),
+        api.get('/issues?supported=true'),
       ]);
 
       const issues = myRes.data.data || [];
       setMyIssues(issues);
+      setSupportedIssues(supportedRes.data.data || []);
 
       const backendMyStats = statsRes.data?.data?.myStats;
       if (backendMyStats) {
@@ -299,6 +302,69 @@ const StudentDashboard = () => {
                               Done: {new Date(issue.completedAt).toLocaleDateString()}
                             </div>
                           )}
+                        </td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            )}
+          </div>
+
+          {/* My Supported Complaints List */}
+          <div className="mb-4">
+            <div className="flex justify-between items-center mb-3">
+              <h3 style={{ fontSize: '1.15rem', margin: 0, color: 'var(--color-text-primary)' }}>
+                My Supported Issues ({supportedIssues.length})
+              </h3>
+              <Link to="/my-supported-issues" className="btn btn-secondary" style={{ fontSize: '0.85rem', padding: '0.4rem 0.8rem' }}>
+                View All Supported
+              </Link>
+            </div>
+
+            {supportedIssues.length === 0 ? (
+              <div className="surface-card text-center" style={{ padding: '1.75rem' }}>
+                <p style={{ color: 'var(--color-text-muted)', margin: 0 }}>You have not supported any existing maintenance issues yet.</p>
+              </div>
+            ) : (
+              <div className="surface-card" style={{ padding: 0, overflow: 'hidden' }}>
+                <table className="app-table" style={{ margin: 0 }}>
+                  <thead>
+                    <tr>
+                      <th>Ticket ID</th>
+                      <th>Issue</th>
+                      <th>Category</th>
+                      <th>Assigned Technician</th>
+                      <th>Status</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {supportedIssues.slice(0, 5).map((issue) => (
+                      <tr key={issue._id} style={{ cursor: 'pointer' }} onClick={() => (window.location.href = `/issues/${issue._id}`)}>
+                        <td style={{ fontWeight: 700, color: 'var(--color-primary)' }}>
+                          #{issue._id.toString().slice(-6).toUpperCase()}
+                        </td>
+                        <td>
+                          <Link to={`/issues/${issue._id}`} style={{ fontWeight: 600, color: 'var(--color-text-primary)' }}>
+                            {issue.title}
+                          </Link>
+                          <div style={{ fontSize: '0.8rem', color: 'var(--color-text-secondary)' }}>{issue.location}</div>
+                        </td>
+                        <td>{issue.category}</td>
+                        <td>
+                          {issue.assignedTechnician ? (
+                            <span className="flex items-center gap-1" style={{ fontSize: '0.85rem', fontWeight: 500 }}>
+                              <Wrench size={14} color="var(--color-primary)" /> {issue.assignedTechnician.name}
+                              {issue.assignedTechnician.technicianId ? ` (${issue.assignedTechnician.technicianId})` : ''}
+                            </span>
+                          ) : (
+                            <span className="badge badge-warning" style={{ fontSize: '0.75rem' }}>Pending Assignment</span>
+                          )}
+                        </td>
+                        <td>
+                          <span className={`badge badge-${issue.status.toLowerCase().replace(/\s+/g, '-')}`}>
+                            {issue.status}
+                          </span>
                         </td>
                       </tr>
                     ))}

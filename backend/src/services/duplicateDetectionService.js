@@ -7,9 +7,95 @@ const { getVerifiedInventory } = require('./equipmentInventory');
  */
 const MAX_CANDIDATES = 5;
 
+const ACTIVE_STATUSES = [
+  'Submitted',
+  'Pending',
+  'Pending Assignment',
+  'Assigned',
+  'In Progress',
+  'Reopened',
+];
+
+const RESOLVED_STATUSES = ['Work Done', 'Resolved', 'Closed'];
+
+function buildLocationFilter(location, category) {
+  const trimmedLoc = (location || '').trim();
+  const roomMatch = trimmedLoc.match(/\b\d+[a-zA-Z]?\b/);
+  const escapedLoc = trimmedLoc.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+
+  if (roomMatch) {
+    return {
+      $or: [
+        { location: { $regex: new RegExp(escapedLoc, 'i') } },
+        { location: { $regex: new RegExp(`\\b${roomMatch[0]}\\b`, 'i') } },
+      ],
+    };
+  }
+  if (escapedLoc) {
+    return { location: { $regex: new RegExp(escapedLoc, 'i') } };
+  }
+  return { category: { $regex: new RegExp(`^${category}$`, 'i') } };
+}
+
+function extractAssetNumbers(text) {
+  const matches = String(text || '').match(/\b(?:no\.?\s*|#)?(\d{1,4})\b/gi) || [];
+  return new Set(matches.map((m) => m.replace(/[^0-9]/g, '')).filter(Boolean));
+}
+
+function extractEquipmentKeywords(text) {
+  const keywords = [
+    'computer', 'pc', 'system', 'monitor', 'keyboard', 'mouse', 'projector',
+    'fan', 'light', 'tube', 'switch', 'socket', 'ac', 'air conditioner',
+    'tap', 'pipe', 'sink', 'toilet', 'door', 'window', 'chair', 'desk', 'bench',
+    'wifi', 'router', 'network', 'printer', 'scanner',
+  ];
+  const lower = String(text || '').toLowerCase();
+  return keywords.filter((kw) => lower.includes(kw));
+}
+
+function findFallbackMatch(newComplaint, activeCandidates) {
+  const newText = `${newComplaint.title || ''} ${newComplaint.description || ''}`;
+  const newAssets = extractAssetNumbers(newText);
+  const newEquipment = extractEquipmentKeywords(newText);
+
+  for (const candidate of activeCandidates) {
+    const candText = `${candidate.title || ''} ${candidate.description || ''}`;
+    const candAssets = extractAssetNumbers(candText);
+    const candEquipment = extractEquipmentKeywords(candText);
+
+    if (newAssets.size > 0 && candAssets.size > 0) {
+      const sharedAsset = [...newAssets].some((a) => candAssets.has(a));
+      if (!sharedAsset) continue;
+      return { isDuplicate: true, matchingIssue: candidate, isUncertain: false };
+    }
+
+    const sharedEquip = newEquipment.filter((eq) => candEquipment.includes(eq));
+    if (sharedEquip.length > 0) {
+      return { isDuplicate: true, matchingIssue: candidate, isUncertain: false };
+    }
+  }
+  return { isDuplicate: false, matchingIssue: null, isUncertain: false };
+}
+
+async function findResolvedReference(location, title, description) {
+  if (!location || !location.trim()) return null;
+  const locationFilter = buildLocationFilter(location, '');
+  const resolved = await MaintenanceIssue.find({
+    ...locationFilter,
+    status: { $in: RESOLVED_STATUSES },
+  })
+    .sort({ resolvedAt: -1, updatedAt: -1 })
+    .limit(5)
+    .lean();
+
+  if (resolved.length === 0) return null;
+  const match = findFallbackMatch({ title, description }, resolved);
+  return match.matchingIssue || null;
+}
+
 /**
  * Searches for potential duplicate active complaints using Gemma 4 AI semantic reasoning.
- * NO Jaccard similarity or text-embedding fallback is used.
+ * Evaluates across ALL categories in the same location/room.
  *
  * @param {string} category - Complaint category
  * @param {string} location - Complaint location / room
@@ -19,7 +105,7 @@ const MAX_CANDIDATES = 5;
  * @returns {Promise<Object>} Detection result: { isDuplicate: boolean, matchingIssue: Object|null, decisionData: Object }
  */
 const findDuplicate = async (category, location, title, description, options = {}) => {
-  console.log(`[Gemma 4 Duplicate Detection] Checking: "${title}" at "${location}" [${category}]`);
+  console.log(`[Duplicate Detection] Checking: "${title}" at "${location}" [${category}]`);
 
   const newComplaint = { category, location, title, description: description || '' };
 
@@ -27,30 +113,13 @@ const findDuplicate = async (category, location, title, description, options = {
   let candidates = options.existingIssues;
 
   if (!candidates) {
-    // Per Rule 5 & Rule E, complaints in different physical locations cannot be duplicates.
-    // Efficiently target active complaints in the same location / room to minimize prompt size and avoid unnecessary AI calls.
-    const trimmedLoc = (location || '').trim();
-    const roomMatch = trimmedLoc.match(/\b\d+[a-zA-Z]?\b/);
-    const escapedLoc = trimmedLoc.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
-
-    let locationFilter;
-    if (roomMatch) {
-      locationFilter = {
-        $or: [
-          { location: { $regex: new RegExp(escapedLoc, 'i') } },
-          { location: { $regex: new RegExp(`\\b${roomMatch[0]}\\b`, 'i') } }
-        ]
-      };
-    } else if (escapedLoc) {
-      locationFilter = { location: { $regex: new RegExp(escapedLoc, 'i') } };
-    } else {
-      locationFilter = { category: { $regex: new RegExp(`^${category}$`, 'i') } };
-    }
+    const locationFilter = buildLocationFilter(location, category);
 
     candidates = await MaintenanceIssue.find({
       ...locationFilter,
-      status: { $in: ['Pending', 'In Progress'] }
+      status: { $in: ACTIVE_STATUSES }
     })
+      .populate('assignedTechnician', 'name technicianId specialization')
       .sort({ createdAt: -1 })
       .limit(MAX_CANDIDATES)
       .lean();
@@ -58,7 +127,7 @@ const findDuplicate = async (category, location, title, description, options = {
 
   // Filter candidates to ensure only active ones are evaluated
   const activeCandidates = candidates.filter((c) =>
-    ['Pending', 'In Progress'].includes(c.status)
+    ACTIVE_STATUSES.includes(c.status)
   );
 
   console.log(`[Gemma 4 Duplicate Detection] Active candidate issues found: ${activeCandidates.length}`);
@@ -140,5 +209,9 @@ const findDuplicate = async (category, location, title, description, options = {
 
 module.exports = {
   findDuplicate,
+  findFallbackMatch,
+  findResolvedReference,
+  buildLocationFilter,
+  ACTIVE_STATUSES,
   MAX_CANDIDATES
 };

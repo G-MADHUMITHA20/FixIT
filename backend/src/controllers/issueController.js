@@ -1,9 +1,16 @@
 const MaintenanceIssue = require('../models/MaintenanceIssue');
 const IssueUpdate = require('../models/IssueUpdate');
 const Notification = require('../models/Notification');
+const SupportingReport = require('../models/SupportingReport');
 const User = require('../models/User');
 const duplicateDetection = require('../utils/duplicateDetection');
 const { findDuplicate } = duplicateDetection;
+const {
+  findFallbackMatch,
+  findResolvedReference,
+  buildLocationFilter,
+  ACTIVE_STATUSES,
+} = require('../services/duplicateDetectionService');
 const { evaluateSLA, evaluateSingleSLA } = require('../utils/slaService');
 const { classifyComplaint } = require('../services/aiService');
 const { assignBestWorker, releaseWorkerAssignment } = require('../services/assignmentService');
@@ -71,46 +78,104 @@ exports.createIssue = async (req, res) => {
     req.body.status = 'Pending Assignment';
     req.body.assignmentStatus = 'unassigned';
 
-    // 2. Duplicate Detection
+    // 2. Duplicate Detection (against active complaints only; never link to Resolved/Closed)
     if (!req.body.bypassDuplicateCheck) {
       let duplicate = null;
+      let isUncertain = false;
       let decisionData = null;
-      if (typeof duplicateDetection.findDuplicateWithDetails === 'function') {
-        const duplicateResult = await duplicateDetection.findDuplicateWithDetails(
-          req.body.category,
-          req.body.location,
-          req.body.title,
-          req.body.description
-        );
-        if (duplicateResult && duplicateResult.isDuplicate && duplicateResult.matchingIssue) {
-          duplicate = duplicateResult.matchingIssue;
-          decisionData = duplicateResult.decisionData;
+
+      try {
+        if (typeof duplicateDetection.findDuplicateWithDetails === 'function') {
+          const duplicateResult = await duplicateDetection.findDuplicateWithDetails(
+            req.body.category,
+            req.body.location,
+            req.body.title,
+            req.body.description
+          );
+          if (duplicateResult && duplicateResult.isDuplicate && duplicateResult.matchingIssue) {
+            duplicate = duplicateResult.matchingIssue;
+            decisionData = duplicateResult.decisionData;
+          } else if (duplicateResult && duplicateResult.isUncertain && duplicateResult.matchingIssue) {
+            duplicate = duplicateResult.matchingIssue;
+            isUncertain = true;
+            decisionData = duplicateResult.decisionData;
+          }
+        } else if (typeof findDuplicate === 'function') {
+          duplicate = await findDuplicate(
+            req.body.category,
+            req.body.location,
+            req.body.title,
+            req.body.description
+          );
         }
-      } else if (typeof findDuplicate === 'function') {
-        duplicate = await findDuplicate(
-          req.body.category,
-          req.body.location,
-          req.body.title,
-          req.body.description
-        );
+      } catch (dupErr) {
+        // Fallback to deterministic equipment & location matching if external AI API is unavailable
+        console.warn('[Duplicate Detection Fallback]', dupErr.message);
+        const locFilter = buildLocationFilter(req.body.location, req.body.category);
+        const activeCandidates = await MaintenanceIssue.find({
+          ...locFilter,
+          status: { $in: ACTIVE_STATUSES },
+        })
+          .populate('assignedTechnician', 'name technicianId specialization')
+          .sort({ createdAt: -1 })
+          .limit(5)
+          .lean();
+        const fb = findFallbackMatch(req.body, activeCandidates);
+        if (fb.isDuplicate && fb.matchingIssue) {
+          duplicate = fb.matchingIssue;
+        }
       }
 
       if (duplicate) {
+        let populatedDup = duplicate;
+        if (!duplicate.assignedTechnician?.name && duplicate.assignedTechnician) {
+          populatedDup = await MaintenanceIssue.findById(duplicate._id || duplicate.id)
+            .populate('assignedTechnician', 'name technicianId specialization')
+            .lean() || duplicate;
+        }
         return res.status(409).json({
           success: false,
           isDuplicate: true,
-          message: 'A similar issue has already been reported.',
+          isUncertain,
+          message: 'A similar issue has already been reported!',
           decisionData,
           existingIssue: {
-            id: duplicate._id,
-            title: duplicate.title,
-            category: duplicate.category,
-            location: duplicate.location,
-            status: duplicate.status,
-            affectedUsers: duplicate.affectedUsers,
+            id: populatedDup._id || populatedDup.id,
+            title: populatedDup.title,
+            category: populatedDup.category,
+            location: populatedDup.location,
+            status: populatedDup.status,
+            affectedUsers: populatedDup.affectedUsers || 1,
+            assignedTechnician: populatedDup.assignedTechnician
+              ? {
+                  name: populatedDup.assignedTechnician.name,
+                  technicianId: populatedDup.assignedTechnician.technicianId,
+                  specialization: populatedDup.assignedTechnician.specialization,
+                }
+              : null,
           },
         });
       }
+    }
+
+    // Check for previously resolved/closed recurring reference (non-blocking)
+    let recurringReference = null;
+    try {
+      const prevResolved = await findResolvedReference(
+        req.body.location,
+        req.body.title,
+        req.body.description
+      );
+      if (prevResolved) {
+        recurringReference = {
+          id: prevResolved._id,
+          title: prevResolved.title,
+          location: prevResolved.location,
+          status: prevResolved.status,
+        };
+      }
+    } catch {
+      // Non-fatal
     }
 
     // 3. Save Issue in Database
@@ -171,6 +236,7 @@ exports.createIssue = async (req, res) => {
       success: true,
       data: populatedIssue,
       assignment: assignmentResult,
+      recurringReference,
     });
   } catch (error) {
     console.error('Error in createIssue:', error);
@@ -192,8 +258,12 @@ exports.getIssues = async (req, res) => {
 
     // Strict access control:
     // Students and staff can only see their own private issues when ?my=true
+    // or issues they chose to support when ?supported=true
     if (req.query.my === 'true') {
       queryObj.reportedBy = req.user.id;
+    } else if (req.query.supported === 'true') {
+      queryObj.supportedBy = req.user.id;
+      queryObj.reportedBy = { $ne: req.user.id };
     } else if (req.user.role === 'student' || req.user.role === 'staff') {
       // In public feed, students/staff see public issues
       // But reportedBy details will be sanitized below
@@ -310,9 +380,22 @@ exports.getIssue = async (req, res) => {
       .populate('updatedBy', 'name role specialization')
       .sort('createdAt');
 
+    let supportingReports = [];
+    if (req.user.role === 'admin') {
+      supportingReports = await SupportingReport.find({ masterIssue: issue._id })
+        .populate('user', 'name email role')
+        .sort('createdAt')
+        .lean();
+    }
+
+    const issueObj = issue.toObject();
+    if (req.user.role !== 'admin') {
+      delete issueObj.supportedBy;
+    }
+
     res.status(200).json({
       success: true,
-      data: { ...issue.toObject(), updates },
+      data: { ...issueObj, updates, supportingReports },
     });
   } catch (error) {
     res.status(400).json({ success: false, message: error.message });
@@ -829,7 +912,7 @@ exports.getStats = async (req, res) => {
   }
 };
 
-// @desc    Support an existing issue
+// @desc    Support an existing master issue
 // @route   POST /api/issues/:id/support
 // @access  Private
 exports.supportIssue = async (req, res) => {
@@ -838,12 +921,30 @@ exports.supportIssue = async (req, res) => {
     if (!issue) return res.status(404).json({ success: false, message: 'Issue not found' });
 
     const userId = req.user.id;
-    if (issue.status === 'Work Done' || issue.status === 'Resolved') {
-      return res.status(400).json({ success: false, message: 'Cannot support a resolved issue' });
+    if (['Work Done', 'Resolved', 'Closed'].includes(issue.status)) {
+      return res.status(400).json({ success: false, message: 'Cannot support a resolved or closed issue' });
     }
-    if (issue.reportedBy.toString() === userId || issue.supportedBy.includes(userId)) {
+    const alreadySupported =
+      issue.reportedBy.toString() === userId ||
+      issue.supportedBy.some((id) => id.toString() === userId) ||
+      Boolean(await SupportingReport.findOne({ masterIssue: issue._id, user: userId }));
+
+    if (alreadySupported) {
       return res.status(400).json({ success: false, message: 'You have already reported or supported this issue' });
     }
+
+    const { title, description, category, location, priority } = req.body || {};
+
+    await SupportingReport.create({
+      masterIssue: issue._id,
+      user: userId,
+      originalTitle: (title || issue.title || '').trim(),
+      originalDescription: (description || '').trim(),
+      category: (category || issue.category || '').trim(),
+      location: (location || issue.location || '').trim(),
+      priority: priority || issue.priority || 'Medium',
+      reporterType: req.user.role === 'staff' ? 'staff' : 'student',
+    });
 
     const updatedIssue = await MaintenanceIssue.findByIdAndUpdate(
       req.params.id,
@@ -852,10 +953,22 @@ exports.supportIssue = async (req, res) => {
         $inc: { affectedUsers: 1 },
       },
       { new: true }
+    ).populate(
+      'assignedTechnician',
+      'name email specialization phone availabilityStatus technicianId designation department'
     );
 
-    res.status(200).json({ success: true, data: updatedIssue });
+    eventService.broadcast('issue_updated', { issueId: issue._id, action: 'supported' });
+
+    res.status(200).json({
+      success: true,
+      message: 'You are now supporting this issue.',
+      data: updatedIssue,
+    });
   } catch (error) {
+    if (error.code === 11000) {
+      return res.status(400).json({ success: false, message: 'You have already supported this issue' });
+    }
     res.status(500).json({ success: false, message: error.message });
   }
 };

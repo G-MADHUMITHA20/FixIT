@@ -446,6 +446,38 @@ const IssueDetails = () => {
             </div>
           </div>
 
+          {/* Supporting Reports (Authorized Admins Only) */}
+          {user.role === 'admin' && Array.isArray(issue.supportingReports) && issue.supportingReports.length > 0 && (
+            <div className="mb-4">
+              <h3 style={{ fontSize: '1.1rem', color: 'var(--color-text-primary)', borderBottom: '1px solid var(--color-border)', paddingBottom: '0.5rem', marginBottom: '1rem' }}>
+                Supporting Reports ({issue.supportingReports.length}) &mdash; {1 + issue.supportingReports.length} People Reported This Issue
+              </h3>
+              <div style={{ display: 'flex', flexDirection: 'column', gap: '0.75rem' }}>
+                {issue.supportingReports.map((rep) => (
+                  <div key={rep._id} className="surface-card" style={{ padding: '0.9rem 1rem', borderLeft: '4px solid var(--color-info)' }}>
+                    <div className="flex justify-between items-center mb-1" style={{ flexWrap: 'wrap', gap: '0.5rem' }}>
+                      <span style={{ fontWeight: 600, fontSize: '0.9rem' }}>
+                        {rep.user?.name || 'Campus User'} ({rep.user?.role || rep.reporterType})
+                      </span>
+                      <span className="text-muted" style={{ fontSize: '0.8rem' }}>
+                        {new Date(rep.createdAt).toLocaleString()}
+                      </span>
+                    </div>
+                    {rep.originalTitle && (
+                      <div style={{ fontSize: '0.88rem', fontWeight: 500, marginBottom: '0.25rem' }}>{rep.originalTitle}</div>
+                    )}
+                    {rep.originalDescription && (
+                      <div style={{ fontSize: '0.85rem', color: 'var(--color-text-secondary)' }}>{rep.originalDescription}</div>
+                    )}
+                    <div className="text-muted mt-1" style={{ fontSize: '0.78rem' }}>
+                      {rep.category} &bull; {rep.location}
+                    </div>
+                  </div>
+                ))}
+              </div>
+            </div>
+          )}
+
           {/* Update History */}
           {issue.updates && issue.updates.length > 0 && (
             <div className="mb-4">
