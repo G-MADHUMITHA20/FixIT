@@ -182,7 +182,7 @@ exports.getTechnicians = async (req, res) => {
         const [activeCount, completedCount] = await Promise.all([
           MaintenanceIssue.countDocuments({
             assignedTechnician: tech._id,
-            status: { $in: ['Assigned', 'In Progress'] },
+            status: { $in: ['Assigned', 'In Progress', 'Reopened'] },
           }),
           MaintenanceIssue.countDocuments({
             assignedTechnician: tech._id,

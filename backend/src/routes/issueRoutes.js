@@ -23,7 +23,7 @@ router.get('/stats', protect, getStats);
 router.post('/check-duplicate', protect, checkDuplicate);
 router.post('/:id/support', protect, supportIssue);
 router.delete('/:id/support', protect, withdrawSupport);
-router.post('/:id/assign', protect, assignTechnician);
+router.post('/:id/assign', protect, authorize('admin'), assignTechnician);
 
 // Worker & Lifecycle actions
 router.post('/:id/start-work', protect, authorize('technician'), startWork);

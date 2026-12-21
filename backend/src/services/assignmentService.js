@@ -370,7 +370,7 @@ async function assignBestWorker(issue, assignedById = null) {
         }
         await issue.save();
 
-        console.log(`[FixIt Assignment] Successfully assigned Ticket #${issue._id} to ${updatedWorker.name} (${updatedWorker.specialization}, Active Load: ${updatedWorker.activeAssignmentsCount}/${updatedWorker.maxAssignments || 4})`);
+        console.log(`[FixIt Assignment] Successfully assigned Ticket #${issue._id} to ${updatedWorker.name} (${updatedWorker.specialization}, Active Load: ${updatedWorker.activeAssignmentsCount})`);
 
         // Create assignment timeline note
         await IssueUpdate.create({
@@ -378,7 +378,7 @@ async function assignBestWorker(issue, assignedById = null) {
           updatedBy: assignedById || updatedWorker._id,
           previousStatus: 'Pending Assignment',
           newStatus: 'Assigned',
-          note: `Automatically assigned to worker: ${updatedWorker.name} (Specialization: ${updatedWorker.specialization}, Active Load: ${updatedWorker.activeAssignmentsCount}/${updatedWorker.maxAssignments || 4}).`,
+          note: `Automatically assigned to worker: ${updatedWorker.name} (Specialization: ${updatedWorker.specialization}, Active Load: ${updatedWorker.activeAssignmentsCount}).`,
         });
 
         // Notify assigned worker immediately

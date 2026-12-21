@@ -388,7 +388,7 @@ const ManageTechnicians = () => {
                           className={`badge ${isOverloaded ? 'badge-danger' : tech.activeAssignmentsCount > 0 ? 'badge-warning' : 'badge-success'}`}
                           style={{ fontSize: '0.8rem' }}
                         >
-                          {tech.activeAssignmentsCount || 0} / {tech.maxAssignments || 4} active
+                          Active Load: {tech.activeAssignmentsCount || 0}
                         </span>
                       </div>
                     </td>

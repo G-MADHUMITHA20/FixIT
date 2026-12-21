@@ -41,9 +41,15 @@ function sanitizeIssueForRole(issueObj, user, { includeOwnReporter = false } = {
  * Strip reporter identity from timeline updates for non-admin users.
  */
 function sanitizeUpdatesForRole(updates, user) {
-  if (!Array.isArray(updates) || user?.role === 'admin') return updates;
+  if (!Array.isArray(updates)) return updates;
+  const isAdmin = user?.role === 'admin';
   return updates.map((u) => {
     const obj = typeof u.toObject === 'function' ? u.toObject() : { ...u };
+    if (typeof obj.note === 'string') {
+      obj.note = obj.note.replace(/Active Load:\s*(\d+)\s*\/\s*\d+/gi, 'Active Load: $1');
+    }
+    if (isAdmin) return obj;
+
     if (obj.updatedBy && ['student', 'staff'].includes(obj.updatedBy.role)) {
       obj.updatedBy = { name: 'Campus Reporter' };
     }
@@ -904,7 +910,7 @@ exports.assignTechnician = async (req, res) => {
     if ((newWorker.activeAssignmentsCount || 0) >= (newWorker.maxAssignments || 4)) {
       return res.status(400).json({
         success: false,
-        message: `Selected technician has reached maximum workload (${newWorker.activeAssignmentsCount}/${newWorker.maxAssignments || 4})`,
+        message: `Selected technician has reached maximum workload (Active Load: ${newWorker.activeAssignmentsCount})`,
       });
     }
 

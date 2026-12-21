@@ -466,7 +466,7 @@ const IssueDetails = () => {
                       }
                       return eligible.map((t) => (
                         <option key={t._id} value={t._id}>
-                          {t.name} {t.technicianId ? `(${t.technicianId})` : ''} - {t.specialization} ({t.activeAssignmentsCount}/{t.maxAssignments})
+                          {t.name} {t.technicianId ? `(${t.technicianId})` : ''} - {t.specialization} (Active Load: {t.activeAssignmentsCount || 0})
                         </option>
                       ));
                     })()}

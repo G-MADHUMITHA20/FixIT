@@ -431,7 +431,7 @@ const AdminDashboard = () => {
                           ) : (
                             eligibleReassign.map((w) => (
                               <option key={w._id} value={w._id}>
-                                {w.name} {w.technicianId ? `(${w.technicianId})` : ''} - {w.specialization} ({w.activeAssignmentsCount}/{w.maxAssignments || 4})
+                                {w.name} {w.technicianId ? `(${w.technicianId})` : ''} - {w.specialization} (Active Load: {w.activeAssignmentsCount || 0})
                               </option>
                             ))
                           )}
