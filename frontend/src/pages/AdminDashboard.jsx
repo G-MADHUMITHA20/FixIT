@@ -349,13 +349,35 @@ const AdminDashboard = () => {
                   }}
                 >
                   <div>
-                    <div className="flex justify-between items-start mb-2">
+                    <div className="flex justify-between items-start mb-2" style={{ gap: '0.5rem', flexWrap: 'wrap' }}>
                       <span style={{ fontSize: '0.8rem', fontWeight: 700, color: 'var(--color-primary)' }}>
                         #{issue._id.toString().slice(-6).toUpperCase()}
                       </span>
-                      <span className={`badge badge-${issue.status.toLowerCase().replace(/\s+/g, '-')}`}>
-                        {issue.status}
-                      </span>
+                      <div className="flex items-center gap-1">
+                        <span
+                          className="badge"
+                          style={{
+                            fontSize: '0.72rem',
+                            backgroundColor:
+                              issue.priority === 'Critical' || issue.priority === 'High'
+                                ? 'color-mix(in srgb, var(--color-danger) 15%, var(--color-surface))'
+                                : issue.priority === 'Low'
+                                ? 'color-mix(in srgb, var(--color-success) 15%, var(--color-surface))'
+                                : 'color-mix(in srgb, var(--color-warning) 15%, var(--color-surface))',
+                            color:
+                              issue.priority === 'Critical' || issue.priority === 'High'
+                                ? 'var(--color-danger)'
+                                : issue.priority === 'Low'
+                                ? 'var(--color-success)'
+                                : 'var(--color-warning)',
+                          }}
+                        >
+                          {issue.priority || 'Medium'}
+                        </span>
+                        <span className={`badge badge-${issue.status.toLowerCase().replace(/\s+/g, '-')}`}>
+                          {issue.status}
+                        </span>
+                      </div>
                     </div>
                     <h4 style={{ margin: '0 0 0.4rem 0', fontSize: '1.05rem', color: 'var(--color-text-primary)' }}>
                       {issue.title}
@@ -363,6 +385,12 @@ const AdminDashboard = () => {
                     <p style={{ margin: '0 0 0.6rem 0', fontSize: '0.85rem', color: 'var(--color-text-secondary)' }}>
                       {issue.category} &bull; {issue.location}
                     </p>
+                    {issue.reportedBy && (
+                      <div style={{ fontSize: '0.8rem', color: 'var(--color-text-secondary)', marginBottom: '0.5rem' }}>
+                        <strong>Reported by:</strong> {issue.reportedBy.name}
+                        {issue.reportedBy.email ? ` (${issue.reportedBy.email})` : ''}
+                      </div>
+                    )}
                     {(issue.supportCount ?? (Array.isArray(issue.supportedBy) ? issue.supportedBy.length : 0)) > 0 && (
                       <div style={{ fontSize: '0.78rem', fontWeight: 600, color: 'var(--color-info)', marginBottom: '0.5rem' }}>
                         1 Original Report &bull; {issue.supportCount ?? issue.supportedBy.length} Supporting User{(issue.supportCount ?? issue.supportedBy.length) > 1 ? 's' : ''}

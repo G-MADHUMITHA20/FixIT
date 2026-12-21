@@ -19,6 +19,43 @@ const { getComplaintStats } = require('../services/complaintStatsService');
 const { createUniqueNotification } = require('../services/notificationService');
 const eventService = require('../services/eventService');
 
+/**
+ * Strip reporter-identifying fields from an issue object for non-admin users.
+ */
+function sanitizeIssueForRole(issueObj, user, { includeOwnReporter = false } = {}) {
+  if (!issueObj || user?.role === 'admin') return issueObj;
+  const reporterId = issueObj.reportedBy?._id
+    ? issueObj.reportedBy._id.toString()
+    : issueObj.reportedBy?.toString();
+  const isOwn = Boolean(reporterId && user?.id && reporterId === user.id.toString());
+
+  delete issueObj.supportedBy;
+  if (!(includeOwnReporter && isOwn)) {
+    delete issueObj.reportedBy;
+    delete issueObj.reporterType;
+  }
+  return issueObj;
+}
+
+/**
+ * Strip reporter identity from timeline updates for non-admin users.
+ */
+function sanitizeUpdatesForRole(updates, user) {
+  if (!Array.isArray(updates) || user?.role === 'admin') return updates;
+  return updates.map((u) => {
+    const obj = typeof u.toObject === 'function' ? u.toObject() : { ...u };
+    if (obj.updatedBy && ['student', 'staff'].includes(obj.updatedBy.role)) {
+      obj.updatedBy = { role: 'reporter', name: 'Campus Reporter' };
+    }
+    if (typeof obj.note === 'string') {
+      obj.note = obj.note
+        .replace(/^Complaint submitted by .+?\(([^)]+)\)\.?$/, 'Complaint submitted ($1).')
+        .replace(/^Issue reopened by [^.]+\./, 'Issue reopened.');
+    }
+    return obj;
+  });
+}
+
 // @desc    Create new issue with Gemma 4 intelligence & automatic worker assignment
 // @route   POST /api/issues
 // @access  Private
@@ -196,13 +233,15 @@ exports.createIssue = async (req, res) => {
 
     // 4. Notify admins (critical safety alert or standard new complaint notice)
     const admins = await User.find({ role: 'admin' }).select('_id');
+    const submittedTime = new Date(issue.createdAt || Date.now()).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
+    const ticketRef = issue._id.toString().slice(-6).toUpperCase();
     if (issue.isSafetyHazard) {
       for (const admin of admins) {
         await createUniqueNotification({
           recipient: admin._id,
           type: 'safety_alert',
           title: 'Critical Safety Escalation',
-          message: `Hazardous complaint at ${issue.location}: "${issue.title}". ${issue.safetyHazardReason}`,
+          message: `Ticket #${ticketRef}: "${issue.title}" reported by ${req.user.name} at ${submittedTime} (${issue.location}). ${issue.safetyHazardReason}`,
           issue: issue._id,
         });
       }
@@ -217,8 +256,8 @@ exports.createIssue = async (req, res) => {
         await createUniqueNotification({
           recipient: admin._id,
           type: 'new_complaint',
-          title: 'New Complaint Submitted',
-          message: `Ticket #${issue._id.toString().slice(-6)}: "${issue.title}" (${issue.priority} Priority) at ${issue.location}.`,
+          title: 'New complaint submitted',
+          message: `Ticket #${ticketRef}: "${issue.title}" (${issue.priority} Priority) reported by ${req.user.name} at ${submittedTime}.`,
           issue: issue._id,
         });
       }
@@ -242,11 +281,18 @@ exports.createIssue = async (req, res) => {
       .populate('assignedTechnician', 'name email specialization phone availabilityStatus activeAssignmentsCount completedAssignmentsCount maxAssignments technicianId designation department')
       .populate('reportedBy', 'name email role');
 
-    // Broadcast new issue event via SSE
+    // Broadcast new issue event via SSE (admin gets full reporter details; others get sanitized payload)
     eventService.broadcast('issue_created', {
       issue: populatedIssue,
       assignment: assignmentResult,
-    });
+    }, { role: 'admin' });
+    const sanitizedSseIssue = sanitizeIssueForRole(populatedIssue.toObject(), { role: 'student' });
+    for (const r of ['student', 'staff', 'technician']) {
+      eventService.broadcast('issue_created', {
+        issue: sanitizedSseIssue,
+        assignment: assignmentResult,
+      }, { role: r });
+    }
 
     res.status(201).json({
       success: true,
@@ -374,13 +420,9 @@ exports.getIssues = async (req, res) => {
       obj.isReportedByMe = reporterId === req.user.id;
 
       // Sanitize private fields for non-admins
-      if (req.query.my !== 'true' && req.user.role !== 'admin') {
-        delete obj.reportedBy;
-      }
-      if (req.user.role !== 'admin') {
-        delete obj.supportedBy;
-      }
-      return obj;
+      return sanitizeIssueForRole(obj, req.user, {
+        includeOwnReporter: req.query.my === 'true',
+      });
     });
 
     const total = await MaintenanceIssue.countDocuments(queryObj);
@@ -411,20 +453,17 @@ exports.getIssue = async (req, res) => {
       return res.status(404).json({ success: false, message: 'Issue not found' });
     }
 
-    // Security: hide reporter details from users who aren't admin or the original reporter
-    if (
-      req.user.role !== 'admin' &&
-      issue.reportedBy &&
-      issue.reportedBy._id?.toString() !== req.user.id
-    ) {
-      issue.reportedBy = undefined;
-    }
+    const reporterId = issue.reportedBy?._id
+      ? issue.reportedBy._id.toString()
+      : issue.reportedBy?.toString();
+    const isReportedByMe = Boolean(reporterId && reporterId === req.user.id);
 
     issue = await evaluateSingleSLA(issue);
 
-    const updates = await IssueUpdate.find({ issueId: issue._id })
+    const rawUpdates = await IssueUpdate.find({ issueId: issue._id })
       .populate('updatedBy', 'name role specialization')
       .sort('createdAt');
+    const updates = sanitizeUpdatesForRole(rawUpdates, req.user);
 
     let supportingReports = [];
     if (req.user.role === 'admin') {
@@ -434,10 +473,10 @@ exports.getIssue = async (req, res) => {
         .lean();
     }
 
-    const issueObj = issue.toObject();
-    if (req.user.role !== 'admin') {
-      delete issueObj.supportedBy;
-    }
+    const issueObj = sanitizeIssueForRole(issue.toObject(), req.user, {
+      includeOwnReporter: false,
+    });
+    issueObj.isReportedByMe = isReportedByMe;
 
     res.status(200).json({
       success: true,
@@ -506,13 +545,16 @@ exports.startWork = async (req, res) => {
     const updatedIssue = await MaintenanceIssue.findById(issue._id)
       .populate('assignedTechnician', 'name email specialization phone availabilityStatus');
 
-    const updates = await IssueUpdate.find({ issueId: issue._id })
+    const rawUpdates = await IssueUpdate.find({ issueId: issue._id })
       .populate('updatedBy', 'name role')
       .sort('createdAt');
 
     res.status(200).json({
       success: true,
-      data: { ...updatedIssue.toObject(), updates },
+      data: {
+        ...sanitizeIssueForRole(updatedIssue.toObject(), req.user),
+        updates: sanitizeUpdatesForRole(rawUpdates, req.user),
+      },
     });
   } catch (error) {
     res.status(400).json({ success: false, message: error.message });
@@ -595,13 +637,16 @@ exports.completeWork = async (req, res) => {
     const updatedIssue = await MaintenanceIssue.findById(issue._id)
       .populate('assignedTechnician', 'name email specialization phone availabilityStatus activeAssignmentsCount completedAssignmentsCount maxAssignments technicianId designation department');
 
-    const updates = await IssueUpdate.find({ issueId: issue._id })
+    const rawUpdates = await IssueUpdate.find({ issueId: issue._id })
       .populate('updatedBy', 'name role')
       .sort('createdAt');
 
     res.status(200).json({
       success: true,
-      data: { ...updatedIssue.toObject(), updates },
+      data: {
+        ...sanitizeIssueForRole(updatedIssue.toObject(), req.user),
+        updates: sanitizeUpdatesForRole(rawUpdates, req.user),
+      },
     });
   } catch (error) {
     res.status(400).json({ success: false, message: error.message });
@@ -655,18 +700,27 @@ exports.reopenIssue = async (req, res) => {
       issueId: issue._id,
       status: 'Reopened',
       reopenedBy: req.user.name,
-    });
+    }, { role: 'admin' });
+    for (const r of ['student', 'staff', 'technician']) {
+      eventService.broadcast('issue_reopened', {
+        issueId: issue._id,
+        status: 'Reopened',
+      }, { role: r });
+    }
 
     const updatedIssue = await MaintenanceIssue.findById(issue._id)
       .populate('assignedTechnician', 'name email specialization phone availabilityStatus');
 
-    const updates = await IssueUpdate.find({ issueId: issue._id })
+    const rawUpdates = await IssueUpdate.find({ issueId: issue._id })
       .populate('updatedBy', 'name role')
       .sort('createdAt');
 
     res.status(200).json({
       success: true,
-      data: { ...updatedIssue.toObject(), updates },
+      data: {
+        ...sanitizeIssueForRole(updatedIssue.toObject(), req.user),
+        updates: sanitizeUpdatesForRole(rawUpdates, req.user),
+      },
     });
   } catch (error) {
     res.status(400).json({ success: false, message: error.message });
@@ -768,7 +822,7 @@ exports.updateIssue = async (req, res) => {
       runValidators: true,
     }).populate('assignedTechnician', 'name email specialization phone availabilityStatus');
 
-    const updates = await IssueUpdate.find({ issueId: issue._id })
+    const rawUpdates = await IssueUpdate.find({ issueId: issue._id })
       .populate('updatedBy', 'name role')
       .sort('createdAt');
 
@@ -780,7 +834,10 @@ exports.updateIssue = async (req, res) => {
 
     res.status(200).json({
       success: true,
-      data: { ...issue.toObject(), updates },
+      data: {
+        ...sanitizeIssueForRole(issue.toObject(), req.user),
+        updates: sanitizeUpdatesForRole(rawUpdates, req.user),
+      },
     });
   } catch (error) {
     res.status(400).json({ success: false, message: error.message });

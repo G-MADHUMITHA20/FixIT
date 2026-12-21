@@ -204,7 +204,7 @@ const IssueDetails = () => {
 
   const canReopen =
     (issue.status === 'Work Done' || issue.status === 'Resolved') &&
-    (user.role === 'admin' || (issue.reportedBy && (issue.reportedBy._id === user.id || issue.reportedBy === user.id)));
+    (user.role === 'admin' || issue.isReportedByMe || (issue.reportedBy && (issue.reportedBy._id === user.id || issue.reportedBy === user.id)));
 
   return (
     <>
@@ -351,6 +351,30 @@ const IssueDetails = () => {
                     </button>
                   )}
                 </div>
+              </div>
+            </div>
+          )}
+
+          {/* Original Reporter Details (Admin Only) */}
+          {user.role === 'admin' && issue.reportedBy && (
+            <div className="surface-card mb-4" style={{ backgroundColor: 'var(--color-background)', padding: '1rem 1.25rem', borderLeft: '4px solid var(--color-primary)' }}>
+              <h4 style={{ margin: '0 0 0.4rem 0', fontSize: '0.82rem', textTransform: 'uppercase', color: 'var(--color-text-muted)', letterSpacing: '0.05em' }}>
+                Original Reporter
+              </h4>
+              <div className="flex items-center gap-3" style={{ flexWrap: 'wrap', fontSize: '0.9rem' }}>
+                <span className="flex items-center gap-1" style={{ fontWeight: 600, color: 'var(--color-text-primary)' }}>
+                  <User size={15} color="var(--color-primary)" /> {issue.reportedBy.name}
+                </span>
+                {issue.reportedBy.email && (
+                  <span className="flex items-center gap-1 text-muted">
+                    <Mail size={14} /> {issue.reportedBy.email}
+                  </span>
+                )}
+                {issue.reportedBy.role && (
+                  <span className="badge badge-info" style={{ textTransform: 'capitalize', fontSize: '0.75rem' }}>
+                    {issue.reportedBy.role}
+                  </span>
+                )}
               </div>
             </div>
           )}
