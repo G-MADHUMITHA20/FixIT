@@ -196,11 +196,14 @@ const IssueDetails = () => {
   else if (issue.status === 'Pending' || issue.status === 'Pending Assignment') currentStep = 1;
   else currentStep = 0;
 
-  const isAssignedWorker = issue.assignedTechnician && (
-    issue.assignedTechnician._id === user.id ||
-    issue.assignedTechnician.id === user.id ||
-    issue.assignedTechnician === user.id
-  );
+  const isAssignedWorker =
+    user?.role === 'technician' &&
+    Boolean(
+      issue.assignedTechnician &&
+      (issue.assignedTechnician._id === user.id ||
+        issue.assignedTechnician.id === user.id ||
+        issue.assignedTechnician === user.id)
+    );
 
   const canReopen =
     (issue.status === 'Work Done' || issue.status === 'Resolved') &&
@@ -321,20 +324,22 @@ const IssueDetails = () => {
             <div className="surface-card mb-4" style={{ backgroundColor: 'var(--color-background)', border: '1px solid var(--color-border)', padding: '1.25rem' }}>
               <div className="flex justify-between items-center" style={{ flexWrap: 'wrap', gap: '1rem' }}>
                 <div>
-                  <h4 style={{ margin: '0 0 0.25rem 0', fontSize: '1rem' }}>Worker Task Controls</h4>
+                  <h4 style={{ margin: '0 0 0.25rem 0', fontSize: '1rem' }}>
+                    {isAssignedWorker ? 'Worker Task Controls' : 'Issue Resolution Feedback'}
+                  </h4>
                   <p style={{ margin: 0, fontSize: '0.85rem', color: 'var(--color-text-secondary)' }}>
                     Current Status: <strong style={{ color: 'var(--color-primary)' }}>{issue.status}</strong>
                   </p>
                 </div>
 
                 <div className="flex gap-2">
-                  {isAssignedWorker && issue.status === 'Assigned' && (
+                  {isAssignedWorker && (issue.status === 'Assigned' || issue.status === 'Reopened') && (
                     <button onClick={handleStartWork} disabled={updating} className="btn btn-primary flex items-center gap-2">
                       <Play size={16} /> {updating ? 'Starting...' : 'Start Work'}
                     </button>
                   )}
 
-                  {isAssignedWorker && (issue.status === 'In Progress' || issue.status === 'Assigned') && (
+                  {isAssignedWorker && issue.status === 'In Progress' && (
                     <button
                       onClick={handleCompleteWork}
                       disabled={updating}
@@ -517,7 +522,11 @@ const IssueDetails = () => {
                   <div key={upd._id} className="surface-card" style={{ padding: '1rem', borderLeft: '4px solid var(--color-primary)' }}>
                     <div className="flex justify-between items-center mb-1">
                       <div className="flex items-center gap-2 text-muted" style={{ fontSize: '0.85rem' }}>
-                        <User size={14} /> <span>{upd.updatedBy?.name} ({upd.updatedBy?.role || 'system'})</span>
+                        <User size={14} />{' '}
+                        <span>
+                          {upd.updatedBy?.name || 'System'}
+                          {upd.updatedBy?.role ? ` (${upd.updatedBy.role})` : ''}
+                        </span>
                       </div>
                       <span className="text-muted" style={{ fontSize: '0.8rem' }}>{new Date(upd.createdAt).toLocaleString()}</span>
                     </div>

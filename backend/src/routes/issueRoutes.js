@@ -15,7 +15,7 @@ const {
   reopenIssue,
 } = require('../controllers/issueController');
 
-const { protect } = require('../middleware/authMiddleware');
+const { protect, authorize } = require('../middleware/authMiddleware');
 
 const router = express.Router();
 
@@ -26,8 +26,8 @@ router.delete('/:id/support', protect, withdrawSupport);
 router.post('/:id/assign', protect, assignTechnician);
 
 // Worker & Lifecycle actions
-router.post('/:id/start-work', protect, startWork);
-router.post('/:id/complete-work', protect, completeWork);
+router.post('/:id/start-work', protect, authorize('technician'), startWork);
+router.post('/:id/complete-work', protect, authorize('technician'), completeWork);
 router.post('/:id/reopen', protect, reopenIssue);
 
 router.route('/')

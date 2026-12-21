@@ -45,12 +45,14 @@ function sanitizeUpdatesForRole(updates, user) {
   return updates.map((u) => {
     const obj = typeof u.toObject === 'function' ? u.toObject() : { ...u };
     if (obj.updatedBy && ['student', 'staff'].includes(obj.updatedBy.role)) {
-      obj.updatedBy = { role: 'reporter', name: 'Campus Reporter' };
+      obj.updatedBy = { name: 'Campus Reporter' };
     }
     if (typeof obj.note === 'string') {
       obj.note = obj.note
-        .replace(/^Complaint submitted by .+?\(([^)]+)\)\.?$/, 'Complaint submitted ($1).')
-        .replace(/^Issue reopened by [^.]+\./, 'Issue reopened.');
+        .replace(/^Complaint submitted by .+?(?:\s*\(([^)]+)\))?\.?$/i, (_, cat) =>
+          cat ? `Complaint submitted (${cat}).` : 'Complaint submitted.'
+        )
+        .replace(/^Issue reopened by [^.]+\.?/i, 'Issue reopened.');
     }
     return obj;
   });
@@ -498,10 +500,19 @@ exports.startWork = async (req, res) => {
       return res.status(404).json({ success: false, message: 'Issue not found' });
     }
 
-    // Only assigned technician can start work
+    // Only the assigned technician can start work
+    if (req.user.role !== 'technician') {
+      return res.status(403).json({ success: false, message: 'Only technicians can start work on maintenance tasks' });
+    }
     const isAssignedWorker = issue.assignedTechnician && issue.assignedTechnician.toString() === req.user.id;
     if (!isAssignedWorker) {
       return res.status(403).json({ success: false, message: 'Only the assigned technician can start work on this task' });
+    }
+    if (!['Assigned', 'Reopened'].includes(issue.status)) {
+      return res.status(400).json({
+        success: false,
+        message: `Cannot start work from status "${issue.status}". Task must be Assigned or Reopened.`,
+      });
     }
 
     const previousStatus = issue.status;
@@ -572,10 +583,19 @@ exports.completeWork = async (req, res) => {
       return res.status(404).json({ success: false, message: 'Issue not found' });
     }
 
-    // Only assigned technician can mark work done
+    // Only the assigned technician can mark work done
+    if (req.user.role !== 'technician') {
+      return res.status(403).json({ success: false, message: 'Only technicians can mark maintenance tasks as done' });
+    }
     const isAssignedWorker = issue.assignedTechnician && issue.assignedTechnician.toString() === req.user.id;
     if (!isAssignedWorker) {
       return res.status(403).json({ success: false, message: 'Only the assigned technician can complete this task' });
+    }
+    if (issue.status !== 'In Progress') {
+      return res.status(400).json({
+        success: false,
+        message: `Cannot mark work as done from status "${issue.status}". Task must be In Progress.`,
+      });
     }
 
     const previousStatus = issue.status;
