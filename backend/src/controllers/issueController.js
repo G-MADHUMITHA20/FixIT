@@ -1,3 +1,4 @@
+const mongoose = require('mongoose');
 const MaintenanceIssue = require('../models/MaintenanceIssue');
 const IssueUpdate = require('../models/IssueUpdate');
 const Notification = require('../models/Notification');
@@ -133,19 +134,23 @@ exports.createIssue = async (req, res) => {
             .populate('assignedTechnician', 'name technicianId specialization')
             .lean() || duplicate;
         }
+        const dupId = populatedDup._id || populatedDup.id;
+        const dupSupportCount = await SupportingReport.countDocuments({ masterIssue: dupId });
         return res.status(409).json({
           success: false,
           isDuplicate: true,
           isUncertain,
-          message: 'A similar issue has already been reported!',
+          message: 'A similar issue has already been reported on campus. Are you also experiencing this problem?',
           decisionData,
           existingIssue: {
-            id: populatedDup._id || populatedDup.id,
+            id: dupId,
             title: populatedDup.title,
+            description: populatedDup.description,
             category: populatedDup.category,
             location: populatedDup.location,
             status: populatedDup.status,
-            affectedUsers: populatedDup.affectedUsers || 1,
+            supportCount: dupSupportCount,
+            affectedUsers: 1 + dupSupportCount,
             assignedTechnician: populatedDup.assignedTechnician
               ? {
                   name: populatedDup.assignedTechnician.name,
@@ -258,15 +263,15 @@ exports.getIssues = async (req, res) => {
 
     // Strict access control:
     // Students and staff can only see their own private issues when ?my=true
-    // or issues they chose to support when ?supported=true
+    // or issues they explicitly supported in SupportingReport when ?supported=true
     if (req.query.my === 'true') {
       queryObj.reportedBy = req.user.id;
     } else if (req.query.supported === 'true') {
-      queryObj.supportedBy = req.user.id;
+      const supportedMasterIds = await SupportingReport.find({ user: req.user.id }).distinct('masterIssue');
+      queryObj._id = { $in: supportedMasterIds };
       queryObj.reportedBy = { $ne: req.user.id };
     } else if (req.user.role === 'student' || req.user.role === 'staff') {
-      // In public feed, students/staff see public issues
-      // But reportedBy details will be sanitized below
+      // Campus-wide visibility: all students and staff see all campus complaints
     }
 
     // Workers/technicians see issues assigned to them when looking at their tasks
@@ -308,10 +313,7 @@ exports.getIssues = async (req, res) => {
       'name email specialization phone availabilityStatus activeAssignmentsCount completedAssignmentsCount maxAssignments technicianId designation department'
     );
 
-    // Sanitize reportedBy for non-admins to prevent privacy leaks
-    if (req.query.my !== 'true' && req.user.role !== 'admin') {
-      query = query.select('-reportedBy');
-    } else {
+    if (req.query.my === 'true' || req.user.role === 'admin') {
       query = query.populate('reportedBy', 'name email role');
     }
 
@@ -337,15 +339,48 @@ exports.getIssues = async (req, res) => {
     let issues = await query;
     issues = await evaluateSLA(issues);
 
+    const issueIds = issues.map((i) => i._id);
+    const [supportCountsAgg, mySupportedIds] = await Promise.all([
+      SupportingReport.aggregate([
+        { $match: { masterIssue: { $in: issueIds } } },
+        { $group: { _id: '$masterIssue', count: { $sum: 1 } } },
+      ]),
+      SupportingReport.find({ user: req.user.id, masterIssue: { $in: issueIds } }).distinct('masterIssue'),
+    ]);
+
+    const supportCountMap = new Map(supportCountsAgg.map((r) => [r._id.toString(), r.count]));
+    const mySupportedSet = new Set(mySupportedIds.map((id) => id.toString()));
+
+    const enrichedIssues = issues.map((issue) => {
+      const obj = typeof issue.toObject === 'function' ? issue.toObject() : { ...issue };
+      const idStr = obj._id.toString();
+      const reporterId = obj.reportedBy?._id ? obj.reportedBy._id.toString() : obj.reportedBy?.toString();
+      const supportCount = supportCountMap.get(idStr) || 0;
+
+      obj.supportCount = supportCount;
+      obj.affectedUsers = 1 + supportCount;
+      obj.isSupportedByMe = mySupportedSet.has(idStr);
+      obj.isReportedByMe = reporterId === req.user.id;
+
+      // Sanitize private fields for non-admins
+      if (req.query.my !== 'true' && req.user.role !== 'admin') {
+        delete obj.reportedBy;
+      }
+      if (req.user.role !== 'admin') {
+        delete obj.supportedBy;
+      }
+      return obj;
+    });
+
     const total = await MaintenanceIssue.countDocuments(queryObj);
 
     res.status(200).json({
       success: true,
-      count: issues.length,
+      count: enrichedIssues.length,
       total,
       page,
       pages: limit > 0 ? Math.ceil(total / limit) : 1,
-      data: issues,
+      data: enrichedIssues,
     });
   } catch (error) {
     res.status(400).json({ success: false, message: error.message });
@@ -917,6 +952,10 @@ exports.getStats = async (req, res) => {
 // @access  Private
 exports.supportIssue = async (req, res) => {
   try {
+    if (!mongoose.Types.ObjectId.isValid(req.params.id)) {
+      return res.status(400).json({ success: false, message: 'Invalid issue ID' });
+    }
+
     const issue = await MaintenanceIssue.findById(req.params.id);
     if (!issue) return res.status(404).json({ success: false, message: 'Issue not found' });
 
@@ -924,13 +963,13 @@ exports.supportIssue = async (req, res) => {
     if (['Work Done', 'Resolved', 'Closed'].includes(issue.status)) {
       return res.status(400).json({ success: false, message: 'Cannot support a resolved or closed issue' });
     }
-    const alreadySupported =
-      issue.reportedBy.toString() === userId ||
-      issue.supportedBy.some((id) => id.toString() === userId) ||
-      Boolean(await SupportingReport.findOne({ masterIssue: issue._id, user: userId }));
+    if (issue.reportedBy.toString() === userId) {
+      return res.status(400).json({ success: false, message: 'You cannot support your own submitted complaint' });
+    }
 
-    if (alreadySupported) {
-      return res.status(400).json({ success: false, message: 'You have already reported or supported this issue' });
+    const existingSupport = await SupportingReport.findOne({ masterIssue: issue._id, user: userId });
+    if (existingSupport) {
+      return res.status(400).json({ success: false, message: 'Already supporting this issue' });
     }
 
     const { title, description, category, location, priority } = req.body || {};
@@ -946,11 +985,12 @@ exports.supportIssue = async (req, res) => {
       reporterType: req.user.role === 'staff' ? 'staff' : 'student',
     });
 
+    const supportCount = await SupportingReport.countDocuments({ masterIssue: issue._id });
     const updatedIssue = await MaintenanceIssue.findByIdAndUpdate(
       req.params.id,
       {
         $addToSet: { supportedBy: userId },
-        $inc: { affectedUsers: 1 },
+        $set: { affectedUsers: 1 + supportCount },
       },
       { new: true }
     ).populate(
@@ -958,17 +998,70 @@ exports.supportIssue = async (req, res) => {
       'name email specialization phone availabilityStatus technicianId designation department'
     );
 
-    eventService.broadcast('issue_updated', { issueId: issue._id, action: 'supported' });
+    eventService.broadcast('issue_updated', { issueId: issue._id, action: 'supported', supportCount });
+
+    const obj = updatedIssue.toObject();
+    obj.supportCount = supportCount;
+    obj.isSupportedByMe = true;
+    delete obj.supportedBy;
 
     res.status(200).json({
       success: true,
       message: 'You are now supporting this issue.',
-      data: updatedIssue,
+      data: obj,
     });
   } catch (error) {
     if (error.code === 11000) {
-      return res.status(400).json({ success: false, message: 'You have already supported this issue' });
+      return res.status(400).json({ success: false, message: 'Already supporting this issue' });
     }
+    res.status(500).json({ success: false, message: error.message });
+  }
+};
+
+// @desc    Withdraw support from an existing master issue
+// @route   DELETE /api/issues/:id/support
+// @access  Private
+exports.withdrawSupport = async (req, res) => {
+  try {
+    if (!mongoose.Types.ObjectId.isValid(req.params.id)) {
+      return res.status(400).json({ success: false, message: 'Invalid issue ID' });
+    }
+
+    const issue = await MaintenanceIssue.findById(req.params.id);
+    if (!issue) return res.status(404).json({ success: false, message: 'Issue not found' });
+
+    const deleted = await SupportingReport.findOneAndDelete({
+      masterIssue: issue._id,
+      user: req.user.id,
+    });
+
+    if (!deleted) {
+      return res.status(400).json({ success: false, message: 'You are not currently supporting this issue' });
+    }
+
+    const supportCount = await SupportingReport.countDocuments({ masterIssue: issue._id });
+    const updatedIssue = await MaintenanceIssue.findByIdAndUpdate(
+      req.params.id,
+      {
+        $pull: { supportedBy: req.user.id },
+        $set: { affectedUsers: 1 + supportCount },
+      },
+      { new: true }
+    );
+
+    eventService.broadcast('issue_updated', { issueId: issue._id, action: 'support_withdrawn', supportCount });
+
+    res.status(200).json({
+      success: true,
+      message: 'Support withdrawn.',
+      data: {
+        _id: updatedIssue._id,
+        supportCount,
+        affectedUsers: updatedIssue.affectedUsers,
+        isSupportedByMe: false,
+      },
+    });
+  } catch (error) {
     res.status(500).json({ success: false, message: error.message });
   }
 };

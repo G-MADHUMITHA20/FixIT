@@ -66,13 +66,33 @@ const PublicIssues = () => {
     return () => clearTimeout(timer);
   }, [fetchIssues]);
 
+  const [supportingId, setSupportingId] = useState(null);
+
   const handleSupport = async (e, issueId) => {
-    e.preventDefault(); 
+    e.preventDefault();
+    if (supportingId) return;
+    setSupportingId(issueId);
     try {
       await api.post(`/issues/${issueId}/support`);
-      fetchIssues(); 
+      await fetchIssues();
     } catch (err) {
       alert(err.response?.data?.message || 'Error supporting issue');
+    } finally {
+      setSupportingId(null);
+    }
+  };
+
+  const handleWithdrawSupport = async (e, issueId) => {
+    e.preventDefault();
+    if (supportingId) return;
+    setSupportingId(issueId);
+    try {
+      await api.delete(`/issues/${issueId}/support`);
+      await fetchIssues();
+    } catch (err) {
+      alert(err.response?.data?.message || 'Error withdrawing support');
+    } finally {
+      setSupportingId(null);
     }
   };
 
@@ -86,7 +106,7 @@ const PublicIssues = () => {
           </div>
           <p className="page-subtitle" style={{ marginBottom: 0 }}>Directory of all reported maintenance issues across the campus.</p>
         </div>
-        {user?.role === 'student' && (
+        {(user?.role === 'student' || user?.role === 'staff') && (
           <Link to="/report-issue" className="btn btn-primary">Report Issue</Link>
         )}
       </div>
@@ -141,8 +161,10 @@ const PublicIssues = () => {
               </div>
             ) : 
               issues.map(issue => {
-                const hasSupported = issue.supportedBy && issue.supportedBy.includes(user?._id || user?.id);
-                const isResolved = issue.status === 'Resolved' || issue.status === 'Work Done';
+                const hasSupported = Boolean(issue.isSupportedByMe);
+                const isOwner = Boolean(issue.isReportedByMe);
+                const isResolved = ['Resolved', 'Work Done', 'Closed'].includes(issue.status);
+                const supportCount = issue.supportCount ?? 0;
                 const borderColor = isResolved
                   ? 'var(--color-success)'
                   : issue.status === 'In Progress'
@@ -165,6 +187,7 @@ const PublicIssues = () => {
                           {issue.assignedTechnician && (
                             <span className="badge badge-info" style={{ fontSize: '0.7rem' }}>
                               Assigned: {issue.assignedTechnician.name || issue.assignedWorkerName}
+                              {issue.assignedTechnician.technicianId ? ` (${issue.assignedTechnician.technicianId})` : ''}
                             </span>
                           )}
                         </div>
@@ -180,24 +203,39 @@ const PublicIssues = () => {
                       </div>
                       
                       <div className="flex justify-between items-center" style={{ marginTop: '1rem', paddingTop: '1rem', borderTop: '1px solid var(--color-border)', flexWrap: 'wrap', gap: '1rem' }}>
-                        <div className="flex items-center gap-3">
+                        <div className="flex items-center gap-3" style={{ flexWrap: 'wrap' }}>
                           <span className="flex items-center gap-1" style={{ fontSize: '0.85rem', fontWeight: 600, color: 'var(--color-text-primary)' }}>
-                            <Users size={16} color="var(--color-text-secondary)" /> {issue.affectedUsers} affected
+                            <Users size={16} color="var(--color-text-secondary)" /> {supportCount} {supportCount === 1 ? 'Supporter' : 'Supporters'}
                           </span>
                           
-                          {/* Support Mechanism */}
-                          {user?.role === 'student' && !isResolved && (
-                            hasSupported ? (
-                              <span className="flex items-center gap-1 text-success" style={{ fontSize: '0.85rem', fontWeight: 600 }}>
-                                <CheckCircle size={16} /> Supported
+                          {/* Voluntary Support Mechanism for Student & Staff */}
+                          {(user?.role === 'student' || user?.role === 'staff') && !isResolved && (
+                            isOwner ? (
+                              <span className="badge badge-info" style={{ fontSize: '0.75rem' }}>
+                                Reported by You
                               </span>
+                            ) : hasSupported ? (
+                              <div className="flex items-center gap-2">
+                                <span className="flex items-center gap-1 text-success" style={{ fontSize: '0.85rem', fontWeight: 600 }}>
+                                  <CheckCircle size={16} /> Already Supporting
+                                </span>
+                                <button
+                                  onClick={(e) => handleWithdrawSupport(e, issue._id)}
+                                  disabled={supportingId === issue._id}
+                                  className="btn btn-secondary"
+                                  style={{ padding: '0.2rem 0.55rem', fontSize: '0.75rem', height: 'auto' }}
+                                >
+                                  Withdraw
+                                </button>
+                              </div>
                             ) : (
                               <button 
                                 onClick={(e) => handleSupport(e, issue._id)} 
+                                disabled={supportingId === issue._id}
                                 className="btn btn-secondary"
                                 style={{ padding: '0.25rem 0.75rem', fontSize: '0.8rem', height: 'auto' }}
                               >
-                                Support Issue
+                                {supportingId === issue._id ? 'Supporting...' : 'Support This Issue'}
                               </button>
                             )
                           )}

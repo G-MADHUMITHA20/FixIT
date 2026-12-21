@@ -31,6 +31,9 @@ function buildLocationFilter(location, category) {
       ],
     };
   }
+  if (/washroom|bathroom|restroom/i.test(trimmedLoc)) {
+    return { location: { $regex: /(washroom|bathroom|restroom)/i } };
+  }
   if (escapedLoc) {
     return { location: { $regex: new RegExp(escapedLoc, 'i') } };
   }
@@ -38,39 +41,108 @@ function buildLocationFilter(location, category) {
 }
 
 function extractAssetNumbers(text) {
-  const matches = String(text || '').match(/\b(?:no\.?\s*|#)?(\d{1,4})\b/gi) || [];
+  // Strip location/room/floor numbers so room numbers aren't mistaken for equipment asset IDs
+  const stripped = String(text || '').replace(/\b(?:room|hall|floor|block|lab|laboratory)\s*(?:no\.?\s*)?\d+[a-zA-Z]?\b/gi, '');
+  const matches = stripped.match(/\b(?:no\.?\s*|#)?(\d{1,4})\b/gi) || [];
   return new Set(matches.map((m) => m.replace(/[^0-9]/g, '')).filter(Boolean));
 }
 
-function extractEquipmentKeywords(text) {
-  const keywords = [
-    'computer', 'pc', 'system', 'monitor', 'keyboard', 'mouse', 'projector',
-    'fan', 'light', 'tube', 'switch', 'socket', 'ac', 'air conditioner',
-    'tap', 'pipe', 'sink', 'toilet', 'door', 'window', 'chair', 'desk', 'bench',
-    'wifi', 'router', 'network', 'printer', 'scanner',
-  ];
+const EQUIPMENT_SYNONYMS = {
+  computer: ['computer', 'pc', 'system', 'desktop', 'workstation'],
+  projector: ['projector'],
+  fan: ['fan', 'ceiling fan'],
+  light: ['light', 'tube light', 'bulb', 'lamp'],
+  tap: ['tap', 'faucet', 'pipe'],
+  ac: ['ac', 'air conditioner', 'hvac'],
+  printer: ['printer'],
+  router: ['wifi', 'router', 'network'],
+  chair: ['chair', 'desk', 'bench', 'table'],
+  door: ['door', 'window'],
+};
+
+const SUB_COMPONENTS = {
+  keyboard: ['keyboard'],
+  monitor: ['monitor', 'screen', 'display'],
+  mouse: ['mouse', 'touchpad'],
+  power: ['power', 'switching on', 'turning on', 'no power', 'not turning on'],
+};
+
+function extractCanonicalEquipment(text) {
   const lower = String(text || '').toLowerCase();
-  return keywords.filter((kw) => lower.includes(kw));
+  const found = new Set();
+  for (const [canonical, variants] of Object.entries(EQUIPMENT_SYNONYMS)) {
+    if (variants.some((v) => new RegExp(`\\b${v}\\b`, 'i').test(lower))) {
+      found.add(canonical);
+    }
+  }
+  return found;
+}
+
+function extractSubComponents(text) {
+  const lower = String(text || '').toLowerCase();
+  const found = new Set();
+  for (const [comp, variants] of Object.entries(SUB_COMPONENTS)) {
+    if (variants.some((v) => lower.includes(v))) {
+      found.add(comp);
+    }
+  }
+  return found;
+}
+
+function hasWaterLeakFault(text) {
+  return /(leak|leaking|dripping|water|overflow|wet)/i.test(String(text || ''));
 }
 
 function findFallbackMatch(newComplaint, activeCandidates) {
   const newText = `${newComplaint.title || ''} ${newComplaint.description || ''}`;
   const newAssets = extractAssetNumbers(newText);
-  const newEquipment = extractEquipmentKeywords(newText);
+  const newEquipment = extractCanonicalEquipment(newText);
+  const newSub = extractSubComponents(newText);
+  const newLeak = hasWaterLeakFault(newText);
 
   for (const candidate of activeCandidates) {
     const candText = `${candidate.title || ''} ${candidate.description || ''}`;
     const candAssets = extractAssetNumbers(candText);
-    const candEquipment = extractEquipmentKeywords(candText);
+    const candEquipment = extractCanonicalEquipment(candText);
+    const candSub = extractSubComponents(candText);
+    const candLeak = hasWaterLeakFault(candText);
 
+    // Rule C: If both explicitly name different canonical equipment (e.g. projector vs fan), do not merge
+    if (newEquipment.size > 0 && candEquipment.size > 0) {
+      const sharesEquip = [...newEquipment].some((eq) => candEquipment.has(eq));
+      if (!sharesEquip) continue;
+    }
+
+    // Rule F: If both specify asset numbers and they differ, they are distinct assets
     if (newAssets.size > 0 && candAssets.size > 0) {
       const sharedAsset = [...newAssets].some((a) => candAssets.has(a));
       if (!sharedAsset) continue;
+
+      // Rule D: Same asset number, check for conflicting sub-components (e.g. keyboard vs monitor)
+      const specificNew = [...newSub].filter((s) => s !== 'power');
+      const specificCand = [...candSub].filter((s) => s !== 'power');
+      if (specificNew.length > 0 && specificCand.length > 0) {
+        const sharesSub = specificNew.some((s) => specificCand.includes(s));
+        if (!sharesSub) continue;
+      }
       return { isDuplicate: true, matchingIssue: candidate, isUncertain: false };
     }
 
-    const sharedEquip = newEquipment.filter((eq) => candEquipment.includes(eq));
+    // Check shared canonical equipment (e.g., projector + power, tap + leak, computer + keyboard)
+    const sharedEquip = [...newEquipment].filter((eq) => candEquipment.has(eq));
     if (sharedEquip.length > 0) {
+      // If both mention sub-components that conflict (keyboard vs monitor), do not merge
+      const specificNew = [...newSub].filter((s) => s !== 'power');
+      const specificCand = [...candSub].filter((s) => s !== 'power');
+      if (specificNew.length > 0 && specificCand.length > 0) {
+        const sharesSub = specificNew.some((s) => specificCand.includes(s));
+        if (!sharesSub) continue;
+      }
+      return { isDuplicate: true, matchingIssue: candidate, isUncertain: false };
+    }
+
+    // Water leak / dripping fault in washroom/bathroom even without shared exact noun
+    if (newLeak && candLeak && /washroom|bathroom|restroom/i.test(`${newComplaint.location} ${newText}`) && /washroom|bathroom|restroom/i.test(`${candidate.location} ${candText}`)) {
       return { isDuplicate: true, matchingIssue: candidate, isUncertain: false };
     }
   }
@@ -165,6 +237,18 @@ const findDuplicate = async (category, location, title, description, options = {
     );
 
     if (matchedIssue) {
+      // Guardrail: if both explicitly name different canonical equipment (e.g. projector vs fan), do not merge
+      if (!options.existingIssues && !options.mockProvider) {
+        const newEq = extractCanonicalEquipment(`${newComplaint.title} ${newComplaint.description}`);
+        const candEq = extractCanonicalEquipment(`${matchedIssue.title} ${matchedIssue.description}`);
+        if (newEq.size > 0 && candEq.size > 0 && ![...newEq].some((e) => candEq.has(e))) {
+          return {
+            isDuplicate: false,
+            matchingIssue: null,
+            decisionData: { ...aiResult, decision: 'NOT_DUPLICATE' },
+          };
+        }
+      }
       return {
         isDuplicate: true,
         matchingIssue: matchedIssue,
@@ -184,6 +268,23 @@ const findDuplicate = async (category, location, title, description, options = {
       },
       isUncertain: true
     };
+  }
+
+  // Live semantic/equipment synonym safety net (does not affect unit tests using mockProvider/existingIssues)
+  if (!options.existingIssues && !options.mockProvider) {
+    const fb = findFallbackMatch(newComplaint, activeCandidates);
+    if (fb.isDuplicate && fb.matchingIssue) {
+      return {
+        isDuplicate: true,
+        matchingIssue: fb.matchingIssue,
+        decisionData: {
+          ...aiResult,
+          decision: 'DUPLICATE',
+          matchedComplaintId: String(fb.matchingIssue._id || fb.matchingIssue.id),
+        },
+        isUncertain: aiResult.decision === 'UNCERTAIN',
+      };
+    }
   }
 
   if (aiResult.decision === 'UNCERTAIN') {

@@ -81,17 +81,24 @@ const ReportIssue = () => {
         {duplicateIssue ? (
           <div style={{ backgroundColor: 'color-mix(in srgb, var(--color-warning) 10%, var(--color-surface))', padding: '1.5rem', borderRadius: 'var(--radius-lg)', border: '1px solid color-mix(in srgb, var(--color-warning) 30%, transparent)' }}>
             <h3 className="flex items-center gap-1 text-warning mt-0" style={{ fontSize: '1.1rem' }}>
-              <AlertTriangle size={20} /> A similar issue has already been reported!
+              <AlertTriangle size={20} /> A similar issue has already been reported on campus. Are you also experiencing this problem?
             </h3>
             <p style={{ fontSize: '0.95rem', marginBottom: '1.5rem', color: 'var(--color-text-secondary)' }}>
-              You can support the existing master complaint to track its progress, or submit your report as a separate new complaint.
+              You can support the existing master complaint to track its progress, or submit your report as a new complaint.
             </p>
             
             <div className="surface-card" style={{ marginBottom: '1.5rem', padding: '1.25rem' }}>
               <h4 style={{ margin: '0 0 0.5rem 0', fontSize: '1.1rem', color: 'var(--color-text-primary)' }}>{duplicateIssue.title}</h4>
-              <div className="flex items-center gap-1 mb-2">
-                <MapPin size={14} color="var(--color-text-secondary)" />
-                <span style={{ fontSize: '0.85rem', color: 'var(--color-text-secondary)' }}>{duplicateIssue.location}</span>
+              {duplicateIssue.description && (
+                <p style={{ margin: '0 0 0.75rem 0', fontSize: '0.9rem', color: 'var(--color-text-secondary)' }}>{duplicateIssue.description}</p>
+              )}
+              <div className="flex items-center gap-3 mb-2" style={{ flexWrap: 'wrap' }}>
+                <span className="flex items-center gap-1" style={{ fontSize: '0.85rem', color: 'var(--color-text-secondary)' }}>
+                  <Tag size={14} /> {duplicateIssue.category}
+                </span>
+                <span className="flex items-center gap-1" style={{ fontSize: '0.85rem', color: 'var(--color-text-secondary)' }}>
+                  <MapPin size={14} /> {duplicateIssue.location}
+                </span>
               </div>
               
               <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(140px, 1fr))', gap: '1rem', marginTop: '1rem' }}>
@@ -108,8 +115,8 @@ const ReportIssue = () => {
                   </span>
                 </div>
                 <div>
-                  <span style={{ display: 'block', fontSize: '0.75rem', textTransform: 'uppercase', color: 'var(--color-text-muted)' }}>Reported By</span>
-                  <span style={{ fontSize: '0.9rem', fontWeight: 600 }}>{duplicateIssue.affectedUsers} People</span>
+                  <span style={{ display: 'block', fontSize: '0.75rem', textTransform: 'uppercase', color: 'var(--color-text-muted)' }}>Supporters</span>
+                  <span style={{ fontSize: '0.9rem', fontWeight: 600 }}>{duplicateIssue.supportCount ?? 0} Supporting</span>
                 </div>
               </div>
             </div>

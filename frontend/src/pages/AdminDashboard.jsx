@@ -354,9 +354,9 @@ const AdminDashboard = () => {
                     <p style={{ margin: '0 0 0.6rem 0', fontSize: '0.85rem', color: 'var(--color-text-secondary)' }}>
                       {issue.category} &bull; {issue.location}
                     </p>
-                    {Array.isArray(issue.supportedBy) && issue.supportedBy.length > 0 && (
+                    {(issue.supportCount ?? (Array.isArray(issue.supportedBy) ? issue.supportedBy.length : 0)) > 0 && (
                       <div style={{ fontSize: '0.78rem', fontWeight: 600, color: 'var(--color-info)', marginBottom: '0.5rem' }}>
-                        {1 + issue.supportedBy.length} People Reported This Issue ({issue.supportedBy.length} Supporting Report{issue.supportedBy.length > 1 ? 's' : ''})
+                        {1 + (issue.supportCount ?? issue.supportedBy.length)} People Reported This Issue ({issue.supportCount ?? issue.supportedBy.length} Supporting User{(issue.supportCount ?? issue.supportedBy.length) > 1 ? 's' : ''})
                       </div>
                     )}
                     <div style={{ fontSize: '0.85rem', padding: '0.5rem 0.7rem', background: 'var(--color-background)', borderRadius: 'var(--radius-sm)', marginBottom: '0.75rem' }}>

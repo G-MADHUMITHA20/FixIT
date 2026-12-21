@@ -1,4 +1,5 @@
 const MaintenanceIssue = require('../models/MaintenanceIssue');
+const SupportingReport = require('../models/SupportingReport');
 const User = require('../models/User');
 
 const RESOLVED_STATUSES = new Set(['Work Done', 'Resolved', 'Closed']);
@@ -153,9 +154,7 @@ async function getComplaintStats(currentUser = null) {
       const reported = issues.filter(
         (i) => i.reportedBy && i.reportedBy.toString() === uid
       );
-      const supported = issues.filter(
-        (i) => Array.isArray(i.supportedBy) && i.supportedBy.some((id) => id.toString() === uid)
-      ).length;
+      const supported = await SupportingReport.countDocuments({ user: uid });
       myStats = {
         myActive: reported.filter((i) => !isResolvedStatus(i.status)).length,
         myResolved: reported.filter((i) => isResolvedStatus(i.status)).length,

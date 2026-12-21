@@ -53,7 +53,7 @@ const MySupportedIssues = () => {
       ) : issues.length === 0 ? (
         <div className="surface-card text-center" style={{ padding: '4rem 2rem' }}>
           <p style={{ margin: '0 0 1.25rem 0', fontSize: '1.1rem', color: 'var(--color-text-secondary)' }}>
-            You are not supporting any existing issues yet.
+            You haven&apos;t supported any issues yet.
           </p>
           <Link to="/report-issue" className="btn btn-primary">Report an Issue</Link>
         </div>

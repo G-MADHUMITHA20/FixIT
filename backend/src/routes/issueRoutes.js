@@ -7,6 +7,7 @@ const {
   deleteIssue,
   checkDuplicate,
   supportIssue,
+  withdrawSupport,
   getStats,
   assignTechnician,
   startWork,
@@ -21,6 +22,7 @@ const router = express.Router();
 router.get('/stats', protect, getStats);
 router.post('/check-duplicate', protect, checkDuplicate);
 router.post('/:id/support', protect, supportIssue);
+router.delete('/:id/support', protect, withdrawSupport);
 router.post('/:id/assign', protect, assignTechnician);
 
 // Worker & Lifecycle actions
