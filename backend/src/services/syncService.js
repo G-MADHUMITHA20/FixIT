@@ -320,15 +320,36 @@ async function syncAll({ force = false, reason = 'manual' } = {}) {
     })
   );
 
-  const { STAFF_SEED } = loadFreshModule(SEED_STAFF_PATH);
-  results.push(
-    await syncSeedUser({
-      key: 'seed_staff',
-      filePath: SEED_STAFF_PATH,
-      seedData: STAFF_SEED,
-      force,
-    })
-  );
+  const staffModule = loadFreshModule(SEED_STAFF_PATH);
+  const staffEntries = Array.isArray(staffModule.STAFF_SEEDS)
+    ? staffModule.STAFF_SEEDS
+    : [staffModule.STAFF_SEED];
+
+  const staffFileHash = computeFileHash(SEED_STAFF_PATH);
+  const prevStaffState = await SyncState.findOne({ key: 'seed_staff' });
+  if (!force && prevStaffState && prevStaffState.fileHash === staffFileHash) {
+    results.push({ key: 'seed_staff', status: 'unchanged', message: 'File hash unchanged' });
+  } else {
+    for (let idx = 0; idx < staffEntries.length; idx++) {
+      const entry = staffEntries[idx];
+      const entryKey = idx === 0 ? 'seed_staff' : `seed_staff_${entry.syncKey || idx}`;
+      results.push(
+        await syncSeedUser({
+          key: entryKey,
+          filePath: SEED_STAFF_PATH,
+          seedData: entry,
+          force,
+        })
+      );
+    }
+    await upsertSyncState(
+      'seed_staff',
+      SEED_STAFF_PATH,
+      staffFileHash,
+      'updated',
+      `Synchronized ${staffEntries.length} staff seed record(s)`
+    );
+  }
 
   results.push(await syncPortalDefaults({ force }));
   results.push(await syncSeedTechnicians({ force }));
